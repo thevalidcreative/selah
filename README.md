@@ -73,6 +73,11 @@ sequenceDiagram
 - **Bringing Work In**: Songs from SongSelect (`.txt`, `.usr`), OpenLyrics (OpenLP), OpenSong, ChordPro and plain text. PDF pages become pictures. PowerPoint files are converted by PowerPoint (Windows) or LibreOffice (any system) if the computer has one; otherwise only the words of a `.pptx` come in.
 - **Several Screens**: Besides the congregation's screen, every other connected display can show a copy, the **stage view** (the words large, what comes next, the time, a clock for the speaker and a private message from the operator), or only the words along the bottom over green, for a video mixer.
 - **Phones, Tablets and OBS**: Settings → Screen can turn on pages served by Selah itself, without internet: a **remote control** for a phone, the stage view for a tablet, a copy of the screen for a TV in another room, and see-through **lower thirds** to add to OBS or vMix as a browser source. They are off until turned on, and each needs the six-digit code in its address.
+- **Quoted Verses**: While listening, Selah also suggests a verse when only its words are spoken, even with some words missing. Nothing goes on the screen until Show is pressed.
+- **Captions and Sermon Notes**: What is said can be shown as captions in a browser or OBS, and saved as a text file that lists the verses. Nothing is kept unless it is saved.
+- **Hands-free**: Slides can be changed by saying "next slide", with MIDI pedals and pads, or with a Stream Deck through addresses copied from Settings.
+- **Volunteer Mode**: Leaves only the Live page, where the service can be run but not changed.
+- **Several Computers**: Songs and plans stay the same on every computer through a folder they can all see, such as a network drive or a Dropbox folder. A song changed in two places is kept twice.
 - **Two Languages**: A second Bible can be shown under every verse, and each part of a song can have its words in a second language.
 - **Projector Look**: Background colour, text size and typeface are set in Settings and applied to the congregation's screen when Save is pressed — an already-open projector window updates immediately. Media always fits the screen whole and is centred, rather than being cropped or zoomed to fill it.
 
