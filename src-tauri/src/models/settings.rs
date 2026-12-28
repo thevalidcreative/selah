@@ -26,11 +26,25 @@ pub struct AudioSettings {
 
 /// Older versions stored more here (an on/off choice, sample rates); those
 /// fields are ignored when read.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct SpeechSettings {
     /// A voice model folder to use instead of the one that comes with Selah.
     pub model_path: Option<String>,
+    /// Suggest verses that are quoted without being named.
+    pub quotes: bool,
+    /// Let "next slide" and "previous slide" change the slide.
+    pub commands: bool,
+}
+
+impl Default for SpeechSettings {
+    fn default() -> Self {
+        Self {
+            model_path: None,
+            quotes: true,
+            commands: false,
+        }
+    }
 }
 
 /// Font family the projector draws with when a setting does not name one.

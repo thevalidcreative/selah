@@ -25,12 +25,15 @@ use crate::commands::presentation as live;
 use crate::errors::AppError;
 use crate::models::presentation::{PresentationItem, ScreenMode};
 use crate::models::settings::{Reach, SharingSettings};
+use crate::remote::LiveAction;
 use crate::state::AppState;
 
 /// First port tried; the next few follow in case another program has it.
 const PORT: u16 = 7070;
 /// How long a page waits for news before asking again.
 const WAIT: Duration = Duration::from_secs(20);
+/// How many seconds words stay up as captions.
+const CAPTIONS_FOR: i64 = 20;
 /// Wrong codes one device may send before it has to wait.
 const TRIES: u32 = 10;
 const LOCKOUT: Duration = Duration::from_secs(60);
@@ -274,7 +277,10 @@ fn answer(app: &AppHandle, shared: &Shared, code: &str, request: &mut Request) -
     let (path, query) = url.split_once('?').unwrap_or((&url, ""));
 
     // The pages themselves hold nothing private, so they can ask for the code.
-    if matches!(path, "/" | "/remote" | "/stage" | "/lower" | "/screen") {
+    if matches!(
+        path,
+        "/" | "/remote" | "/stage" | "/lower" | "/screen" | "/captions"
+    ) {
         return asset(app, "web.html");
     }
     if path.starts_with("/assets/") {
@@ -303,7 +309,18 @@ fn answer(app: &AppHandle, shared: &Shared, code: &str, request: &mut Request) -
                 "now": chrono::Utc::now().timestamp_millis(),
                 "live": live,
                 "presentation": settings.presentation,
+                "said": state.speech.notes().latest(chrono::Local::now(), CAPTIONS_FOR),
             }))
+        }
+        // One address per button, for a Stream Deck or another button box.
+        (Method::Get, _) if path.starts_with("/do/") => {
+            let Some(action) = LiveAction::named(&path["/do/".len()..]) else {
+                return Reply::error(404, "there is no such button");
+            };
+            match tauri::async_runtime::block_on(action.run(app.clone())) {
+                Ok(()) => Reply::json(&json!({ "done": true })),
+                Err(err) => Reply::error(400, &err.to_string()),
+            }
         }
         (Method::Get, "/media") => match parameter(query, "path").map(PathBuf::from) {
             Some(path) if lock(&shared.files).contains(&path) => {

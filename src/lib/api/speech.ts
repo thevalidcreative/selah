@@ -13,3 +13,8 @@ export function startListening(): Promise<SpeechManagerState> {
 export function stopListening(): Promise<SpeechManagerState> {
   return command<SpeechManagerState>("stop_listening");
 }
+
+/** Asks where to save what was said; `null` when the operator cancelled. */
+export function saveSermonNotes(): Promise<string | null> {
+  return command<string | null>("save_sermon_notes");
+}

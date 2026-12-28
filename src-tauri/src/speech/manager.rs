@@ -12,14 +12,19 @@ use std::sync::{mpsc, Arc, Mutex};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
-use tauri::{AppHandle, Emitter};
+use rusqlite::{Connection, OpenFlags};
+use tauri::{AppHandle, Emitter, Manager};
 use tracing::{info, warn};
 
 use crate::audio::{AudioBuffer, Resampler};
 use crate::errors::AppError;
 use crate::events::{self, DetectionEvent, SpeechLevelEvent};
-use crate::models::content::{ContentDetector, DetectionResult};
+use crate::models::content::{ContentDetector, DetectedContent, DetectionResult};
+use crate::remote::LiveAction;
+use crate::scripture::ScriptureReference;
+use crate::state::AppState;
 
+use super::notes::Notes;
 use super::recognizer::{new_recognizer, SpeechRecognizer};
 use super::vad::{Segmenter, SAMPLE_RATE};
 
@@ -33,6 +38,8 @@ const NO_SIGNAL: f32 = 0.000_05;
 const SAME_THOUGHT: Duration = Duration::from_secs(8);
 /// … as long as both parts together are shorter than this.
 const LONGEST_JOINED: Duration = Duration::from_secs(20);
+/// A verse is not suggested again for its words this soon after it came up.
+const STILL_KNOWN: Duration = Duration::from_secs(10 * 60);
 
 /// In-memory state the UI can poll.
 #[derive(Debug, Clone, Default, serde::Serialize)]
@@ -76,6 +83,7 @@ pub struct SpeechManager {
     running: Arc<AtomicBool>,
     workers: Mutex<Vec<JoinHandle<()>>>,
     state: Arc<Mutex<SpeechManagerState>>,
+    notes: Notes,
     app: AppHandle,
 }
 
@@ -93,6 +101,7 @@ impl SpeechManager {
             })),
             running: Arc::new(AtomicBool::new(false)),
             workers: Mutex::new(Vec::new()),
+            notes: Notes::default(),
             app,
         };
         manager.preload();
@@ -139,6 +148,7 @@ impl SpeechManager {
         self.lock_voice()?.load()?;
         let resampler = Resampler::new(input_rate, SAMPLE_RATE)?;
         self.buffer.clear();
+        self.notes.begin(chrono::Local::now());
         self.running.store(true, Ordering::SeqCst);
 
         let (utterances, inbox) = mpsc::channel::<Vec<f32>>();
@@ -148,8 +158,9 @@ impl SpeechManager {
             move || listen(&running, &buffer, resampler, &app, &utterances)
         };
         let transcriber = {
-            let (voice, state, app) = (self.voice.clone(), self.state.clone(), self.app.clone());
-            move || transcribe(&inbox, &voice, &state, &app)
+            let (voice, state) = (self.voice.clone(), self.state.clone());
+            let (notes, app) = (self.notes.clone(), self.app.clone());
+            move || transcribe(&inbox, &voice, &state, &notes, &app)
         };
         let failed = |e| AppError::Internal(format!("failed to start listening: {e}"));
         let handles = vec![
@@ -199,6 +210,11 @@ impl SpeechManager {
 
     pub fn state(&self) -> SpeechManagerState {
         self.state.lock().map(|g| g.clone()).unwrap_or_default()
+    }
+
+    /// What was said since listening began.
+    pub fn notes(&self) -> &Notes {
+        &self.notes
     }
 
     fn lock_voice(&self) -> Result<std::sync::MutexGuard<'_, Voice>, AppError> {
@@ -269,21 +285,24 @@ fn transcribe(
     inbox: &mpsc::Receiver<Vec<f32>>,
     voice: &Mutex<Voice>,
     state: &Mutex<SpeechManagerState>,
+    notes: &Notes,
     app: &AppHandle,
 ) {
     let mut previous: Option<Heard> = None;
+    let mut quotes = Quotes::default();
     for mut sound in inbox {
         if let Ok(mut s) = state.lock() {
             s.segments_seen += 1;
         }
         // "John chapter three … verse sixteen": a few words on their own are
         // easily misheard, so both parts are listened to again as one.
-        let before = previous
-            .take()
+        let last = previous.take();
+        let before = last
+            .as_ref()
             .filter(|b| b.at.elapsed() < SAME_THOUGHT + length_of(&sound))
             .filter(|b| length_of(&b.sound) + length_of(&sound) < LONGEST_JOINED)
             .filter(|b| is_unfinished(&b.text));
-        if let Some(before) = &before {
+        if let Some(before) = before {
             sound = [before.sound.as_slice(), &sound].concat();
         }
 
@@ -313,7 +332,35 @@ fn transcribe(
         let _ = app.emit(events::SPEECH_TRANSCRIPT, &transcript);
 
         let text = transcript.text.trim().to_string();
-        let results = new_verses(before.as_ref().map(|b| b.text.as_str()), &text);
+        let settings = app
+            .state::<AppState>()
+            .settings()
+            .unwrap_or_default()
+            .speech;
+        if settings.commands {
+            if let Some(action) = LiveAction::spoken(&text) {
+                action.start(app);
+            }
+        }
+
+        let mut results = new_verses(before.map(|b| b.text.as_str()), &text);
+        for result in &results {
+            if let DetectedContent::Scripture { reference } = &result.content {
+                quotes.came_up(*reference);
+            }
+        }
+        if settings.quotes && results.is_empty() {
+            // A quotation often runs on over a pause.
+            let earlier = last
+                .as_ref()
+                .filter(|l| before.is_none() && l.at.elapsed() < SAME_THOUGHT + length_of(&sound))
+                .map_or("", |l| l.text.as_str());
+            results.extend(quotes.find(app, &format!("{earlier} {text}")));
+        }
+        let labels = results.iter().map(|r| r.content.label()).collect();
+        notes.add(chrono::Local::now(), &text, labels, before.is_some());
+        // Pages showing captions look again.
+        app.state::<AppState>().sharing.changed();
         if !results.is_empty() {
             let _ = app.emit(
                 events::CONTENT_DETECTED,
@@ -328,6 +375,56 @@ fn transcribe(
             sound,
             at: Instant::now(),
         });
+    }
+}
+
+/// Looks for verses by their words, without holding up the rest of Selah: it
+/// reads the library over a connection of its own.
+#[derive(Default)]
+struct Quotes {
+    library: Option<Connection>,
+    /// Verses that came up lately, by name or by their words.
+    known: Vec<(ScriptureReference, Instant)>,
+}
+
+impl Quotes {
+    fn came_up(&mut self, reference: ScriptureReference) {
+        self.known.retain(|(_, at)| at.elapsed() < STILL_KNOWN);
+        self.known.push((reference, Instant::now()));
+    }
+
+    fn is_known(&self, verse: &ScriptureReference) -> bool {
+        self.known.iter().any(|(known, at)| {
+            at.elapsed() < STILL_KNOWN
+                && (known.book_id, known.chapter) == (verse.book_id, verse.chapter)
+                && known.start_verse.map_or(true, |start| {
+                    let end = known.end_verse.unwrap_or(start);
+                    verse
+                        .start_verse
+                        .is_some_and(|v| (start..=end).contains(&v))
+                })
+        })
+    }
+
+    fn find(&mut self, app: &AppHandle, text: &str) -> Option<DetectionResult> {
+        if self.library.is_none() {
+            let path = &app.state::<AppState>().paths.db_path;
+            self.library = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)
+                .map_err(|err| warn!(error = %err, "quoted verses cannot be looked up"))
+                .ok();
+        }
+        let verse = crate::bible::quotes::find_quote(self.library.as_ref()?, text)
+            .map_err(|err| warn!(error = %err, "quoted verse not looked up"))
+            .ok()??;
+        if self.is_known(&verse) {
+            return None;
+        }
+        self.came_up(verse);
+        Some(DetectionResult {
+            content: DetectedContent::Scripture { reference: verse },
+            confidence: None,
+            quoted: true,
+        })
     }
 }
 

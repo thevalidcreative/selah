@@ -47,6 +47,20 @@ const PAGES = [
     hint: "Add it as a browser source, 1920 by 1080. The background is see-through.",
     device: false,
   },
+  {
+    page: "captions",
+    title: "Captions",
+    hint: "What is being said, while Selah is listening on the Live page.",
+    device: true,
+  },
+];
+
+const BUTTONS = [
+  { action: "next", title: "Next" },
+  { action: "previous", title: "Back" },
+  { action: "black", title: "Black screen" },
+  { action: "logo", title: "Logo" },
+  { action: "clear", title: "Clear" },
 ];
 
 /** Selah's pages for phones, tablets and video programs. */
@@ -150,6 +164,29 @@ export default function SharingPanel({
                 );
               })}
             </ul>
+            <details className="rounded-lg border border-border/60 px-3 py-2.5">
+              <summary className="cursor-pointer text-sm font-medium">
+                Buttons for a Stream Deck
+              </summary>
+              <p className="mt-1 text-xs text-muted-foreground">
+                Give each button the Website action, turn on “GET request in
+                background” and paste its address. Other button programs that
+                can open an address work as well.
+              </p>
+              <ul className="mt-2 space-y-2">
+                {BUTTONS.map(({ action, title }) => (
+                  <li
+                    key={action}
+                    className="flex items-center justify-between gap-3 text-sm"
+                  >
+                    {title}
+                    <CopyButton
+                      text={`${state.local}/do/${action}?code=${state.code}`}
+                    />
+                  </li>
+                ))}
+              </ul>
+            </details>
             <div className="flex flex-wrap items-center justify-between gap-2">
               <p className="text-sm">
                 Code for typing the address by hand:{" "}

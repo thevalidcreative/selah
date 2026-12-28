@@ -30,6 +30,7 @@ pub fn all_handlers() -> impl Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool + Send 
         speech::get_speech_state,
         speech::start_listening,
         speech::stop_listening,
+        speech::save_sermon_notes,
         speech::start_audio_pipeline,
         speech::stop_audio_pipeline,
         // scripture

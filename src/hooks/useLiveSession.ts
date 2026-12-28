@@ -118,7 +118,15 @@ export function useLiveSession(): {
     if (meaningful.length === 0) {
       return;
     }
-    setPending({ id: nextId(), results: meaningful, receivedAt: Date.now() });
+    setPending((before) =>
+      // A guess from someone's words does not push away a verse just named.
+      before &&
+      !before.results[0]?.quoted &&
+      meaningful[0]?.quoted &&
+      Date.now() - before.receivedAt < 20_000
+        ? before
+        : { id: nextId(), results: meaningful, receivedAt: Date.now() },
+    );
   });
 
   const start = useCallback(async () => {

@@ -1,12 +1,12 @@
 import { useEffect, useState } from "react";
-import { BookOpen, Ear, ListPlus, MonitorPlay, Pencil, X } from "lucide-react";
+import { BookOpen, Download, Ear, ListPlus, MonitorPlay, Pencil, X } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { useBooks } from "@/hooks/useBooks";
 import { useLiveSession } from "@/hooks/useLiveSession";
 import { useSettings } from "@/hooks/useSettings";
-import { bibleApi, presentationApi } from "@/lib/api";
+import { bibleApi, presentationApi, speechApi } from "@/lib/api";
 import { formatReference } from "@/lib/reference";
 import { cn } from "@/lib/utils";
 import type { Passage, SpeechLevelEvent } from "@/types";
@@ -33,6 +33,7 @@ export default function ListeningPanel({
   const [fallbackId, setFallbackId] = useState<string>();
   const [editing, setEditing] = useState<Passage | null>(null);
   const [showFeed, setShowFeed] = useState(false);
+  const [saved, setSaved] = useState<string>();
 
   useEffect(() => {
     bibleApi
@@ -45,9 +46,10 @@ export default function ListeningPanel({
   useEffect(() => setEditing(null), [pending?.id]);
 
   const translationId = settings?.general.defaultTranslationId ?? fallbackId;
-  const reference = pending?.results.find(
+  const found = pending?.results.find(
     (result) => result.content.type === "scripture",
-  )?.content.reference;
+  );
+  const reference = found?.content.reference;
   const last = [...feed].reverse().find((entry) => !entry.empty);
 
   /** The suggestion as a plan item. */
@@ -105,6 +107,11 @@ export default function ListeningPanel({
             <BookOpen className="size-4 text-brand" />
             {formatReference(reference, bookNames)}
           </p>
+          {found?.quoted ? (
+            <p className="text-xs text-muted-foreground">
+              These words were quoted.
+            </p>
+          ) : null}
           {editing ? (
             <Textarea
               aria-label="Words to show"
@@ -201,6 +208,26 @@ export default function ListeningPanel({
             <span className="line-clamp-2">“{last.text}”</span>
           )}
         </button>
+      ) : null}
+      {showFeed ? (
+        <Button
+          size="sm"
+          variant="ghost"
+          className="self-start"
+          onClick={() =>
+            void speechApi
+              .saveSermonNotes()
+              .then((path) => path && setSaved(path))
+              .catch((e: unknown) =>
+                onError(e instanceof Error ? e.message : String(e)),
+              )
+          }
+        >
+          <Download className="size-3.5" /> Save what was said
+        </Button>
+      ) : null}
+      {showFeed && saved ? (
+        <p className="text-xs break-all text-success">Saved to {saved}</p>
       ) : null}
     </section>
   );

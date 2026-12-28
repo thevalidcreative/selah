@@ -25,6 +25,9 @@ pub enum DetectedContent {
 pub struct DetectionResult {
     pub content: DetectedContent,
     pub confidence: Option<f32>,
+    /// Recognized by its words; nobody named it.
+    #[serde(default)]
+    pub quoted: bool,
 }
 
 /// Deterministic content detector.
@@ -56,6 +59,7 @@ impl ContentDetector {
             results.push(DetectionResult {
                 content: DetectedContent::Scripture { reference },
                 confidence: Some(RULE_BASED_CONFIDENCE),
+                quoted: false,
             });
         }
 
@@ -66,6 +70,7 @@ impl ContentDetector {
                     text: transcript.to_string(),
                 },
                 confidence: None,
+                quoted: false,
             });
         }
         results
@@ -101,6 +106,7 @@ mod tests {
         let DetectionResult {
             content,
             confidence,
+            ..
         } = &results[0];
         assert!(content.is_scripture());
         assert!(confidence.unwrap() > 0.9);

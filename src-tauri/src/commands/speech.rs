@@ -1,8 +1,9 @@
 //! Speech commands: pipeline status and listening lifecycle.
 
-use tauri::State;
+use tauri::{AppHandle, State};
+use tauri_plugin_dialog::DialogExt;
 
-use crate::errors::CommandResult;
+use crate::errors::{AppError, CommandResult};
 use crate::speech::SpeechManagerState;
 use crate::state::AppState;
 
@@ -34,6 +35,34 @@ pub async fn stop_listening(state: State<'_, AppState>) -> CommandResult<SpeechM
     state.speech.stop();
     state.audio.stop();
     Ok(state.speech.state())
+}
+
+/// Asks where to save what was said, then writes it as plain text. `None`
+/// means the operator cancelled.
+#[tauri::command]
+pub async fn save_sermon_notes(
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> CommandResult<Option<String>> {
+    let Some(text) = state.speech.notes().write_up() else {
+        return Err(AppError::InvalidConfiguration(
+            "nothing has been written down yet".to_string(),
+        ));
+    };
+    let name = format!("Sermon {}.txt", chrono::Local::now().format("%Y-%m-%d"));
+    let file = app
+        .dialog()
+        .file()
+        .set_title("Save what was said")
+        .set_file_name(name)
+        .add_filter("Text", &["txt"])
+        .blocking_save_file();
+    let Some(path) = super::backup::chosen_path(file)? else {
+        return Ok(None);
+    };
+    std::fs::write(&path, text)
+        .map_err(|e| AppError::Internal(format!("the notes could not be saved: {e}")))?;
+    Ok(Some(path.display().to_string()))
 }
 
 /// Starts microphone capture only (no transcription). Useful for VAD or

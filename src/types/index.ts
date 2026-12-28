@@ -37,6 +37,8 @@ export interface DetectionResult {
   content: DetectedContent;
   /** 0.0 – 1.0; absent when the detection is not scored. */
   confidence?: number;
+  /** Recognized by its words; nobody named it. */
+  quoted?: boolean;
 }
 
 // ------------------------------------------------------------------- speech
@@ -596,6 +598,10 @@ export interface AppSettings {
   speech: {
     /** The operator's own voice model, instead of the one Selah brings. */
     modelPath?: string | null;
+    /** Suggest verses that are quoted without being named. */
+    quotes: boolean;
+    /** Let "next slide" and "previous slide" change the slide. */
+    commands: boolean;
   };
   /** The look here is the standard one; `themes` are the others. */
   presentation: Look & {

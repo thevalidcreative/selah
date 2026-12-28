@@ -492,6 +492,31 @@ function AudioSection({
 
 // ------------------------------------------------------------------ speech
 
+/** A switch with a line about what it does. */
+function Choice({
+  id,
+  title,
+  hint,
+  checked,
+  onChange,
+}: {
+  id: string;
+  title: string;
+  hint: string;
+  checked: boolean;
+  onChange: (checked: boolean) => void;
+}) {
+  return (
+    <div className="flex items-start justify-between gap-4">
+      <div>
+        <Label htmlFor={id}>{title}</Label>
+        <p className="text-xs text-muted-foreground">{hint}</p>
+      </div>
+      <Switch id={id} checked={checked} onCheckedChange={onChange} />
+    </div>
+  );
+}
+
 function SpeechSection({
   settings,
   update,
@@ -524,9 +549,24 @@ function SpeechSection({
           <p className="text-sm text-muted-foreground">
             Press Listen on the Live page and Selah writes down what it hears,
             in English, and suggests the Bible verses that are named. Everything
-            happens on this computer.
+            happens on this computer, and nothing is kept unless you save it.
           </p>
         )}
+
+        <Choice
+          id="speech-quotes"
+          title="Suggest verses that are only quoted"
+          hint="Selah knows a verse by its words, even when nobody says where it is."
+          checked={settings.speech.quotes}
+          onChange={(quotes) => update({ speech: { quotes } })}
+        />
+        <Choice
+          id="speech-commands"
+          title="Change slides by voice"
+          hint="“Next slide” and “previous slide”, said on their own, change the slide."
+          checked={settings.speech.commands}
+          onChange={(commands) => update({ speech: { commands } })}
+        />
 
         <div className="space-y-1.5">
           <Label htmlFor="model-path">Your own voice model (optional)</Label>

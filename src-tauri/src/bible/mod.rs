@@ -4,6 +4,7 @@ pub mod catalogue;
 pub mod database;
 pub mod import;
 pub mod models;
+pub mod quotes;
 pub mod repository;
 pub mod seed;
 pub mod topics;

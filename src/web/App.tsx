@@ -10,6 +10,7 @@ import { useScreenScale } from "@/hooks/useScreenScale";
 import { inApp } from "@/lib/env";
 import { followService, type FeedStatus } from "@/lib/feed";
 import Screen from "@/presentation/Screen";
+import Captions from "@/web/Captions";
 import { Chooser, CodePage, NoticePage } from "@/web/Entry";
 import LowerThirds from "@/web/LowerThirds";
 import Remote from "@/web/Remote";
@@ -26,6 +27,8 @@ function View({ status }: { status: FeedStatus }) {
       return <Stage lost={status === "lost"} />;
     case "lower":
       return <LowerThirds />;
+    case "captions":
+      return <Captions />;
     case "screen":
       return <CopyOfTheScreen />;
     case "remote":
@@ -63,7 +66,7 @@ function BrowserPage() {
     // A picture that goes out must not put a notice over the video.
     return <View status={status} />;
   }
-  if (view === "lower" || view === "screen") {
+  if (view === "lower" || view === "screen" || view === "captions") {
     return null;
   }
   return (

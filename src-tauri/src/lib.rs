@@ -24,6 +24,7 @@ pub mod media;
 pub mod models;
 pub mod plan;
 pub mod presentation;
+pub mod remote;
 pub mod scripture;
 pub mod sharing;
 pub mod songs;

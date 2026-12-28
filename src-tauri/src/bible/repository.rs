@@ -902,7 +902,7 @@ impl<'a> PresentationRepository<'a> {
     }
 }
 
-fn map_verse(row: &rusqlite::Row<'_>) -> rusqlite::Result<Verse> {
+pub(super) fn map_verse(row: &rusqlite::Row<'_>) -> rusqlite::Result<Verse> {
     Ok(Verse {
         translation_id: row.get(0)?,
         book_id: row.get(1)?,

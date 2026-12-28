@@ -11,6 +11,8 @@ interface News {
   now: number;
   live: PresentationState;
   presentation: AppSettings["presentation"];
+  /** The last things said, while Selah listens. */
+  said: string[];
 }
 
 type Handler = (payload: never) => void;
@@ -37,6 +39,9 @@ function spread(news: News) {
   setClock(news.now);
   if (before?.version === news.version) {
     return;
+  }
+  if (JSON.stringify(before?.said) !== JSON.stringify(news.said)) {
+    tell(EVENTS.captions, news.said);
   }
   const { current, mode, shownAt, message } = news.live;
   tell(EVENTS.presentationChanged, {

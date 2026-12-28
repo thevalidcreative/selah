@@ -181,6 +181,9 @@ export default function LivePage() {
 
           <ScreenButtons live={live} canGoOn={!!next} onAction={act} />
 
+          {/* High up, so a suggested verse is in sight on a small screen. */}
+          <ListeningPanel onAdd={add} onError={setError} />
+
           <div>
             <p className="mb-1 text-xs font-semibold text-muted-foreground">
               Coming next
@@ -199,7 +202,6 @@ export default function LivePage() {
           </div>
 
           <MessagePanel live={live} attempt={attempt} />
-          <ListeningPanel onAdd={add} onError={setError} />
         </aside>
       </div>
     </div>

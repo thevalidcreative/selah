@@ -7,6 +7,7 @@
 pub mod manager;
 pub mod mock;
 pub mod model;
+pub mod notes;
 pub mod recognizer;
 pub mod transcript;
 pub mod vad;

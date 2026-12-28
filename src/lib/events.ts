@@ -34,6 +34,8 @@ export const EVENTS = {
   contentDetected: "content://detected",
   presentationChanged: "presentation://changed",
   presentationSettings: "presentation://settings",
+  /** Only for pages in a browser: the last things said. */
+  captions: "speech://captions",
   presentationDisplayOpened: "presentation://display-opened",
   presentationDisplayClosed: "presentation://display-closed",
   mediaPlayback: "media://playback",
@@ -51,6 +53,7 @@ export type EventMap = {
   [EVENTS.contentDetected]: DetectionEvent;
   [EVENTS.presentationChanged]: PresentationChangedEvent;
   [EVENTS.presentationSettings]: AppSettings["presentation"];
+  [EVENTS.captions]: string[];
   [EVENTS.presentationDisplayOpened]: PresentationDisplayEvent;
   [EVENTS.presentationDisplayClosed]: PresentationDisplayEvent;
   [EVENTS.mediaPlayback]: MediaPlaybackCommand;

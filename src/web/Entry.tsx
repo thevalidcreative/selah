@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { MonitorPlay, Presentation, Smartphone } from "lucide-react";
+import { Captions, MonitorPlay, Presentation, Smartphone } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -73,6 +73,7 @@ const PAGES = [
   { href: "/remote", label: "Remote control", icon: Smartphone },
   { href: "/stage", label: "Stage view", icon: Presentation },
   { href: "/screen", label: "The screen", icon: MonitorPlay },
+  { href: "/captions", label: "Captions", icon: Captions },
 ];
 
 /** For someone who typed the address by hand. */
