@@ -7,6 +7,7 @@
 
 export * from "./client";
 export * as audioApi from "./audio";
+export * as backupApi from "./backup";
 export * as bibleApi from "./bible";
 export * as mediaApi from "./media";
 export * as presentationApi from "./presentation";

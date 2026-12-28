@@ -288,6 +288,41 @@ export interface PresentationState {
   current?: PresentationItem;
   queue: PresentationItem[];
   history: PresentationItem[];
+  mode: ScreenMode;
+  /** The service plan being run, if any. */
+  planId?: string | null;
+}
+
+/**
+ * What the projector is doing with the current item. Everything but `normal`
+ * hides it without losing the place in the service.
+ */
+export type ScreenMode = "normal" | "black" | "logo" | "clear";
+
+/** One plan item with the slides it opens out into. */
+export interface PlanEntry {
+  itemId: string;
+  typeName: string;
+  title: string;
+  slides: PresentationItem[];
+  /** Why this item cannot be shown. */
+  problem?: string | null;
+}
+
+export interface Plan {
+  id: string;
+  name: string;
+  entries: PlanEntry[];
+}
+
+/** One result of the quick search, ready to show or add to a plan. */
+export interface QuickResult {
+  kind: "song" | "scripture" | "image" | "video" | "audio";
+  title: string;
+  detail: string;
+  typeName: string;
+  /** JSON, exactly as a plan item stores it. */
+  payload: string;
 }
 
 /** A persisted presentation row (with its ordered item records). */
@@ -481,6 +516,8 @@ export interface AppSettings {
      * starts from this.
      */
     repeatVideos: boolean;
+    /** How long one slide takes to fade into the next; 0 is a straight cut. */
+    fadeMs: number;
   };
   /** Where the media library reads files from (chosen at runtime). */
   media: {
@@ -509,7 +546,8 @@ export interface DetectionEvent {
 }
 
 export interface PresentationChangedEvent {
-  item?: PresentationItem;
+  item?: PresentationItem | null;
+  mode: ScreenMode;
   projected: boolean;
 }
 
@@ -539,6 +577,7 @@ export interface PresentationSettingsEvent {
    * projector so a Save changes a video already on the screen.
    */
   repeatVideos: boolean;
+  fadeMs: number;
 }
 
 /** Serialized error payload returned by failing commands. */

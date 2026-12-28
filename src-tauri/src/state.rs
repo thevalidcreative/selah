@@ -216,32 +216,93 @@ impl AppState {
         })
     }
 
-    /// Projects an item, opening the presentation window if it is not already up.
-    ///
-    /// The saved "fill the whole screen" setting is used when the window has to
-    /// be created, so the operator's choice is never silently overridden by a
-    /// default on the way to the projector.
+    /// Projects an item that is not part of the running plan.
     pub fn project(
         &self,
         item: crate::models::presentation::PresentationItem,
         app: &AppHandle,
     ) -> Result<(), AppError> {
-        let fullscreen = self
-            .settings
-            .lock()
-            .map(|s| s.presentation.fullscreen)
-            .unwrap_or(true);
-        self.display.ensure_open(app, fullscreen)?;
-        self.presentation
-            .project(item.clone(), &self.display, app)?;
+        self.present(app, |state| state.show_aside(vec![item]))
+            .map(|_| ())
+    }
+
+    /// Applies a change that puts something on the projector, opening the
+    /// window first if it is not already up.
+    ///
+    /// The saved screen and "fill the whole screen" choices are used when the
+    /// window has to be created, so words never land on the operator's own
+    /// screen because Settings had not been opened since the last start.
+    ///
+    /// `change` returns whether anything moved; `false` leaves the projector
+    /// alone. Callers must be `async` commands: creating a window from a
+    /// synchronous one can deadlock on Windows.
+    pub fn present(
+        &self,
+        app: &AppHandle,
+        change: impl FnOnce(&mut crate::models::presentation::PresentationState) -> bool,
+    ) -> Result<bool, AppError> {
+        if !self.display.is_open() {
+            let (screen, fullscreen) = self
+                .settings
+                .lock()
+                .map(|s| (s.presentation.display_index, s.presentation.fullscreen))
+                .unwrap_or((None, true));
+            if let Some(index) = screen.filter(|_| self.display.target().is_none()) {
+                if let Err(err) = self.display.set_target(index) {
+                    tracing::warn!(error = %err, "could not select the saved screen");
+                }
+            }
+            self.display.ensure_open(app, fullscreen)?;
+        }
+
+        let before = self.presentation.state().current.map(|item| item.id);
+        let moved = self.presentation.update(change)?;
+        if !moved {
+            return Ok(false);
+        }
 
         // A new item means whatever was playing has gone: reset the playback
         // picture so the Media screen never shows "playing" for a video that is
         // no longer on the screen. The projector window reports the real state
         // as soon as it has loaded the file.
-        if let Ok(mut playback) = self.media_playback.lock() {
-            *playback = crate::events::MediaPlaybackState::for_item(Some(item.id));
+        let current = self.presentation.state().current.map(|item| item.id);
+        if current != before {
+            if let Ok(mut playback) = self.media_playback.lock() {
+                *playback = crate::events::MediaPlaybackState::for_item(current);
+            }
         }
+        self.announce(app);
+        Ok(true)
+    }
+
+    /// Tells every window what is on the projector now.
+    pub fn announce(&self, app: &AppHandle) {
+        let state = self.presentation.state();
+        let _ = app.emit(
+            crate::events::PRESENTATION_CHANGED,
+            crate::events::PresentationChangedEvent {
+                item: state.current,
+                mode: state.mode,
+                projected: self.display.is_open(),
+            },
+        );
+    }
+
+    /// Follows an edit to the plan being run, or to a song inside it, so Next
+    /// always means what the operator sees. What is on the screen stays.
+    pub fn refresh_live_plan(&self, app: &AppHandle) -> Result<(), AppError> {
+        let Some(plan_id) = self.presentation.state().plan_id else {
+            return Ok(());
+        };
+        let slides = self.with_conn(|conn| {
+            let plan = crate::bible::repository::PresentationRepository::new(conn).get(&plan_id)?;
+            Ok(plan
+                .map(|plan| crate::plan::slides(&crate::plan::entries(conn, &plan)))
+                .unwrap_or_default())
+        })?;
+        self.presentation
+            .update(|state| state.sync_plan(&plan_id, slides))?;
+        self.announce(app);
         Ok(())
     }
 

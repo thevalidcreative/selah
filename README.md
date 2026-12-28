@@ -182,8 +182,8 @@ _On_, and point **Voice model folder** at that folder.
 > `_quantized` (QDQ) or unquantised files from the same model instead —
 > `models/moonshine/README.md` explains which is which.
 
-If the model or the runtime is missing, Selah still runs — it just reports
-_"Voice model ready: no"_ on the Live screen and returns no words.
+If the model or the runtime is missing, Selah still runs — it just shows
+a problem in the listening panel on the Live screen and returns no words.
 
 ## Usage
 
@@ -194,7 +194,24 @@ When you first launch the application, you will be greeted by the setup screen. 
 3.  **Choose a Display**: Select the monitor where the presentation window will appear.
 4.  **Start Listening**: Go to the Live screen and click the Listen button to activate the audio pipeline.
 
-Detected scripture will appear in the review panel. Click Display to send the content to the presentation window.
+Detected scripture appears as a suggestion beside the slides. Click **Show** to send it to the presentation window.
+
+### Running a Service
+
+1. **Plan** → name a service, then search for songs, verses, pictures and videos to add. Drag the grip to change the order.
+2. **Live** → the plan is on the left, its slides in the middle, and what the congregation sees on the right. Click a slide to show it.
+3. The search box on Live shows anything on the spot; **Next** then returns to the plan.
+
+| Key | What it does |
+| --- | --- |
+| → ↓ Space Page Down | Next slide (also a clicker) |
+| ← ↑ Page Up | Previous slide |
+| B or . | Black screen; press again to come back |
+| L | Your logo |
+| C | Clear the words, keep the background |
+| / or Ctrl/Cmd + K | Search |
+
+**Settings → Backup** saves songs, plans, Bibles and settings to one file, and restores them.
 
 ### A round trip you can demo
 
@@ -203,7 +220,7 @@ Detected scripture will appear in the review panel. Click Display to send the co
 3. **Settings → Screen** → change the background colour, drag the text size, pick a typeface (each option is drawn in its own font) → add your **logo and name**, choose which edge it hugs and how big it is → the "What the branding looks like" panel shows the actual image and the name in the chosen typeface at the chosen size, and **Save settings** makes it real on an already-open projector window.
 4. **Bible → Look up a verse** → the screen opens on chapter 1, verse 3. Change the **heading size** and **verse size** for this passage only and a warning appears if it will not fit the chosen screen. Search words across **every** installed Bible; if the words are not there you get the closest matches, or passages about the same subject to try instead.
 5. **Bible → Add a Translation** → the published Bibles are listed (NKJV, NIV, ESV, NASB, MSG, AMP, NLT, CSB, HCSB, NET, RSV, NRSV, GNT, CEV, TLB and more): press **Add** on one and it is created, ready for verses. Then store the words — switch on **Enter one verse** and type only the message (`Jesus wept.`; Selah refuses anything with the reference still attached), or switch on **Paste a whole chapter**, press **Copy the prompt** (it names the chapter _and_ the translation), give it to an AI chat and paste the array back: every verse is checked before anything is saved. Anything you added can be renamed or removed on the same screen; the three Bibles Selah ships (WEB, KJV, ASV) are marked as its own and cannot be changed.
-6. **Presentations** → add an item of kind **Notice** and one of kind **Bible verse** → **Show on screen**: a notice is drawn as a card with a gold accent bar and its own colour, so the congregation can tell an announcement from Scripture at a glance. Use **Edit** on any row to change its words without moving it in the list.
+6. **Plan** → **Own words**, once with the notice switch on and once with it off, then show both from **Live**: a notice is drawn as a card with a gold accent bar and its own colour, so the congregation can tell an announcement from Scripture at a glance. The pencil on a row changes its words without moving it.
 
 ## Technologies Used
 

@@ -1,8 +1,11 @@
 import { command } from "./client";
 import type {
   DisplayInfo,
+  Plan,
   Presentation,
   PresentationState,
+  QuickResult,
+  ScreenMode,
 } from "../../types";
 import type { Passage } from "../../types";
 
@@ -65,6 +68,10 @@ export function openPresentationWindow(
   });
 }
 
+export function isPresentationOpen(): Promise<boolean> {
+  return command<boolean>("is_presentation_open");
+}
+
 export function closePresentationWindow(): Promise<void> {
   return command<void>("close_presentation_window");
 }
@@ -99,6 +106,24 @@ export function createPresentation(name: string): Promise<Presentation> {
 
 export function deletePresentation(id: string): Promise<void> {
   return command<void>("delete_presentation", { id });
+}
+
+export function renamePresentation(id: string, name: string): Promise<void> {
+  return command<void>("rename_presentation", { id, name });
+}
+
+export function duplicatePresentation(id: string): Promise<Presentation> {
+  return command<Presentation>("duplicate_presentation", { id });
+}
+
+export function reorderPresentationItems(
+  presentationId: string,
+  itemIds: string[],
+): Promise<void> {
+  return command<void>("reorder_presentation_items", {
+    presentationId,
+    itemIds,
+  });
 }
 
 export function addPresentationItem(
@@ -141,16 +166,37 @@ export function removePresentationItem(
 
 // ------------------------------------------------- showing saved content
 
-/** Shows one saved item on the projector. */
-export function projectSavedItem(itemId: string): Promise<PresentationState> {
-  return command<PresentationState>("project_saved_item", { itemId });
+/** A plan opened out into slides. */
+export function getPlan(id: string): Promise<Plan> {
+  return command<Plan>("get_plan", { id });
 }
 
-/** Shows a whole saved presentation, starting at its first item. */
-export function projectSavedPresentation(
-  id: string,
+/** Shows one slide of a plan (the first when none is named). */
+export function showPlanSlide(
+  planId: string,
+  slideId?: string,
 ): Promise<PresentationState> {
-  return command<PresentationState>("project_saved_presentation", { id });
+  return command<PresentationState>("show_plan_slide", {
+    planId,
+    slideId: slideId ?? null,
+  });
+}
+
+/** Shows something straight away without adding it to a plan. */
+export function showPayload(
+  type: string,
+  payload: string,
+): Promise<PresentationState> {
+  return command<PresentationState>("show_payload", { type, payload });
+}
+
+export function setScreenMode(mode: ScreenMode): Promise<PresentationState> {
+  return command<PresentationState>("set_screen_mode", { mode });
+}
+
+/** Finds songs, Bible passages and media from one box. */
+export function quickSearch(query: string): Promise<QuickResult[]> {
+  return command<QuickResult[]>("quick_search", { query });
 }
 
 /** Moves to the next item in the presentation being shown. */

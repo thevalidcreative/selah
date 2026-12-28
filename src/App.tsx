@@ -1,4 +1,4 @@
-import { HashRouter, Navigate, Route, Routes } from "react-router-dom";
+import { HashRouter, Navigate, Outlet, Route, Routes } from "react-router-dom";
 import { useEffect } from "react";
 
 import Sidebar from "@/components/Sidebar";
@@ -9,7 +9,7 @@ import BiblePage from "@/pages/BiblePage";
 import HomePage from "@/pages/HomePage";
 import LivePage from "@/pages/LivePage";
 import MediaPage from "@/pages/MediaPage";
-import PresentationsPage from "@/pages/PresentationsPage";
+import PlanPage from "@/pages/PlanPage";
 import SettingsPage from "@/pages/SettingsPage";
 import SetupPage from "@/pages/SetupPage";
 import SongsPage from "@/pages/SongsPage";
@@ -60,23 +60,33 @@ export default function App() {
         ) : (
           <>
             <Sidebar />
-            <main className="flex-1 overflow-y-auto">
-              <div className="mx-auto flex w-full max-w-6xl flex-col gap-3.5 p-4 lg:p-5">
-                <Routes>
+            <main className="min-w-0 flex-1 overflow-y-auto">
+              <Routes>
+                {/* Live fills the window; every other screen is a page. */}
+                <Route path="/live" element={<LivePage />} />
+                <Route element={<PageLayout />}>
                   <Route path="/" element={<HomePage />} />
-                  <Route path="/live" element={<LivePage />} />
+                  <Route path="/plan" element={<PlanPage />} />
                   <Route path="/bible" element={<BiblePage />} />
                   <Route path="/songs" element={<SongsPage />} />
                   <Route path="/media" element={<MediaPage />} />
-                  <Route path="/presentations" element={<PresentationsPage />} />
                   <Route path="/settings" element={<SettingsPage />} />
-                  <Route path="*" element={<Navigate to="/" replace />} />
-                </Routes>
-              </div>
+                </Route>
+                <Route path="*" element={<Navigate to="/" replace />} />
+              </Routes>
             </main>
           </>
         )}
       </div>
     </HashRouter>
+  );
+}
+
+/** A centred, scrolling page. */
+function PageLayout() {
+  return (
+    <div className="mx-auto flex w-full max-w-6xl flex-col gap-3.5 p-4 lg:p-5">
+      <Outlet />
+    </div>
   );
 }

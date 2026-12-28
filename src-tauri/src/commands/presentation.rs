@@ -23,6 +23,12 @@ pub fn get_presentation_state(
     Ok(state.presentation.state())
 }
 
+/// Whether the congregation's screen is up.
+#[tauri::command]
+pub fn is_presentation_open(state: State<'_, AppState>) -> bool {
+    state.display.is_open()
+}
+
 /// Projects plain text (announcements, custom text).
 #[tauri::command]
 pub async fn project_text(
@@ -96,7 +102,8 @@ pub fn clear_presentation(
     app: AppHandle,
     state: State<'_, AppState>,
 ) -> CommandResult<crate::models::presentation::PresentationState> {
-    state.presentation.clear(&state.display, &app)?;
+    state.presentation.update(|live| live.clear())?;
+    state.announce(&app);
     Ok(state.presentation.state())
 }
 
@@ -187,8 +194,58 @@ pub fn create_presentation(
 }
 
 #[tauri::command]
-pub fn delete_presentation(id: String, state: State<'_, AppState>) -> CommandResult<()> {
-    state.with_conn(|conn| crate::bible::repository::PresentationRepository::new(conn).delete(&id))
+pub fn delete_presentation(
+    id: String,
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> CommandResult<()> {
+    state.with_conn(|conn| {
+        crate::bible::repository::PresentationRepository::new(conn).delete(&id)
+    })?;
+    state.refresh_live_plan(&app)
+}
+
+#[tauri::command]
+pub fn rename_presentation(
+    id: String,
+    name: String,
+    state: State<'_, AppState>,
+) -> CommandResult<()> {
+    let name = name.trim();
+    if name.is_empty() {
+        return Err(AppError::InvalidConfiguration(
+            "a plan needs a name".to_string(),
+        ));
+    }
+    state.with_conn(|conn| {
+        crate::bible::repository::PresentationRepository::new(conn).rename(&id, name)
+    })
+}
+
+/// Copies a plan, so last week's service can be the start of this week's.
+#[tauri::command]
+pub fn duplicate_presentation(
+    id: String,
+    state: State<'_, AppState>,
+) -> CommandResult<crate::models::presentation::Presentation> {
+    state.with_conn(|conn| {
+        crate::bible::repository::PresentationRepository::new(conn).duplicate(&id)
+    })
+}
+
+/// Puts the items of a plan in the given order.
+#[tauri::command]
+pub fn reorder_presentation_items(
+    presentation_id: String,
+    item_ids: Vec<String>,
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> CommandResult<()> {
+    state.with_conn(|conn| {
+        crate::bible::repository::PresentationRepository::new(conn)
+            .reorder(&presentation_id, &item_ids)
+    })?;
+    state.refresh_live_plan(&app)
 }
 
 #[derive(Debug, Deserialize)]
@@ -202,6 +259,7 @@ pub struct AddItemRequest {
 #[tauri::command]
 pub fn add_presentation_item(
     request: AddItemRequest,
+    app: AppHandle,
     state: State<'_, AppState>,
 ) -> CommandResult<()> {
     state.with_conn(|conn| {
@@ -215,7 +273,8 @@ pub fn add_presentation_item(
                 payload: request.payload.clone(),
             },
         )
-    })
+    })?;
+    state.refresh_live_plan(&app)
 }
 
 #[derive(Debug, Deserialize)]
@@ -238,6 +297,7 @@ pub struct UpdateItemRequest {
 #[tauri::command]
 pub fn update_presentation_item(
     request: UpdateItemRequest,
+    app: AppHandle,
     state: State<'_, AppState>,
 ) -> CommandResult<()> {
     let payload: crate::models::presentation::ContentPayload =
@@ -260,101 +320,160 @@ pub fn update_presentation_item(
             &request.r#type,
             &request.payload,
         )
-    })
+    })?;
+    state.refresh_live_plan(&app)
 }
 
 #[tauri::command]
 pub fn remove_presentation_item(
     presentation_id: String,
     item_id: String,
+    app: AppHandle,
     state: State<'_, AppState>,
 ) -> CommandResult<()> {
     state.with_conn(|conn| {
         crate::bible::repository::PresentationRepository::new(conn)
             .remove_item(&presentation_id, &item_id)
-    })
+    })?;
+    state.refresh_live_plan(&app)
 }
 
 // ---------------------------------------------------------
 // Showing saved content
 // ---------------------------------------------------------
 
-/// Shows one saved item on the projector.
-///
-/// Saved items are stored as JSON so new content kinds never need a schema
-/// change; this rebuilds the projectable item from that row and sends it to
-/// the presentation window.
-#[tauri::command]
-pub fn project_saved_item(
-    item_id: String,
-    app: AppHandle,
-    state: State<'_, AppState>,
-) -> CommandResult<crate::models::presentation::PresentationState> {
-    let record = state
-        .with_conn(|conn| {
-            crate::bible::repository::PresentationRepository::new(conn).get_item(&item_id)
-        })?
-        .ok_or_else(|| AppError::Presentation(format!("item {item_id} no longer exists")))?;
-
-    let item = record.to_item()?;
-    state.project(item, &app)?;
-    Ok(state.presentation.state())
+/// A service plan opened out into slides, ready to draw.
+#[derive(Debug, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Plan {
+    pub id: String,
+    pub name: String,
+    pub entries: Vec<crate::plan::PlanEntry>,
 }
 
-/// Shows a whole saved presentation, starting at its first item.
-///
-/// Remaining items are queued, so the operator can walk through the whole
-/// list with the Next button without touching the editor.
+fn load_plan(state: &AppState, id: &str) -> Result<Plan, AppError> {
+    state.with_conn(|conn| {
+        let plan = crate::bible::repository::PresentationRepository::new(conn)
+            .get(id)?
+            .ok_or_else(|| AppError::Presentation("this plan no longer exists".to_string()))?;
+        Ok(Plan {
+            entries: crate::plan::entries(conn, &plan),
+            id: plan.id,
+            name: plan.name,
+        })
+    })
+}
+
+/// Lets both windows read the media files among `slides`.
+fn open_media(app: &AppHandle, slides: &[PresentationItem]) {
+    for slide in slides {
+        if let crate::models::presentation::ContentPayload::Media { path, .. } = &slide.payload {
+            if let Err(err) = crate::media::grant_file(app, std::path::Path::new(path)) {
+                tracing::warn!(error = %err, "a media file in the plan could not be opened");
+            }
+        }
+    }
+}
+
 #[tauri::command]
-pub fn project_saved_presentation(
-    id: String,
+pub fn get_plan(id: String, app: AppHandle, state: State<'_, AppState>) -> CommandResult<Plan> {
+    let plan = load_plan(&state, &id)?;
+    open_media(&app, &crate::plan::slides(&plan.entries));
+    Ok(plan)
+}
+
+/// Shows one slide of a plan, or its first slide when none is named. Next and
+/// Back then walk the rest of the plan.
+#[tauri::command]
+pub async fn show_plan_slide(
+    plan_id: String,
+    slide_id: Option<String>,
     app: AppHandle,
     state: State<'_, AppState>,
 ) -> CommandResult<crate::models::presentation::PresentationState> {
-    let presentation = state
-        .with_conn(|conn| crate::bible::repository::PresentationRepository::new(conn).get(&id))?
-        .ok_or_else(|| AppError::Presentation(format!("presentation {id} no longer exists")))?;
-
-    if presentation.items.is_empty() {
+    let slides = crate::plan::slides(&load_plan(&state, &plan_id)?.entries);
+    if slides.is_empty() {
         return Err(AppError::Presentation(
-            "this presentation is empty — add something to it first".to_string(),
+            "this plan is empty — add something to it first".to_string(),
         ));
     }
-
-    let mut items = Vec::with_capacity(presentation.items.len());
-    for record in &presentation.items {
-        items.push(record.to_item()?);
-    }
-
-    // First item goes on screen, the rest wait in the queue.
-    let mut remaining = items.into_iter();
-    let first = remaining.next().expect("checked for an empty list above");
-
-    state.presentation.clear_queue()?;
-    for item in remaining {
-        state.presentation.queue(item)?;
-    }
-    state.project(first, &app)?;
-
+    let index = match slide_id {
+        Some(id) => slides
+            .iter()
+            .position(|slide| slide.id == id)
+            .ok_or_else(|| AppError::Presentation("that slide cannot be shown".to_string()))?,
+        None => 0,
+    };
+    open_media(&app, &slides);
+    state.present(&app, |live| live.start_plan(&plan_id, slides, index))?;
     Ok(state.presentation.state())
 }
 
-/// Moves to the next queued item.
+/// Shows something straight away without adding it to the plan.
 #[tauri::command]
-pub fn show_next_item(
+pub async fn show_payload(
+    r#type: String,
+    payload: String,
     app: AppHandle,
     state: State<'_, AppState>,
 ) -> CommandResult<crate::models::presentation::PresentationState> {
-    state.presentation.show_next(&app)?;
+    let record = crate::models::presentation::PresentationItemRecord {
+        id: uuid::Uuid::new_v4().to_string(),
+        presentation_id: String::new(),
+        type_name: r#type,
+        position: 0,
+        payload,
+    };
+    let slides = state.with_conn(|conn| crate::plan::expand(conn, &record))?;
+    open_media(&app, &slides);
+    state.present(&app, |live| live.show_aside(slides))?;
     Ok(state.presentation.state())
 }
 
-/// Returns to the previous item.
+/// Hides or brings back what is on the projector without losing the place.
 #[tauri::command]
-pub fn show_previous_item(
+pub async fn set_screen_mode(
+    mode: crate::models::presentation::ScreenMode,
     app: AppHandle,
     state: State<'_, AppState>,
 ) -> CommandResult<crate::models::presentation::PresentationState> {
-    state.presentation.show_previous(&app)?;
+    state.present(&app, |live| {
+        live.mode = mode;
+        true
+    })?;
+    Ok(state.presentation.state())
+}
+
+/// Finds songs, Bible passages and media from one box.
+#[tauri::command]
+pub fn quick_search(
+    query: String,
+    state: State<'_, AppState>,
+) -> CommandResult<Vec<crate::plan::search::QuickResult>> {
+    let translation = state
+        .settings
+        .lock()
+        .ok()
+        .and_then(|s| s.general.default_translation_id.clone());
+    state.with_conn(|conn| crate::plan::search::quick_search(conn, &query, translation.as_deref()))
+}
+
+/// Moves to the next slide.
+#[tauri::command]
+pub async fn show_next_item(
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> CommandResult<crate::models::presentation::PresentationState> {
+    state.present(&app, |live| live.show_next())?;
+    Ok(state.presentation.state())
+}
+
+/// Returns to the previous slide.
+#[tauri::command]
+pub async fn show_previous_item(
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> CommandResult<crate::models::presentation::PresentationState> {
+    state.present(&app, |live| live.show_previous())?;
     Ok(state.presentation.state())
 }

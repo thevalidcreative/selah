@@ -11,14 +11,23 @@
  * webview cannot read a plain filesystem path.
  */
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { createRoot } from "react-dom/client";
 import { listen } from "@tauri-apps/api/event";
 
 import { SelahIcon } from "@/components/ui/selah-icon";
-import { mediaApi, settingsApi } from "@/lib/api";
-import { EVENTS, subscribeToPresentation } from "@/lib/events";
+import { useLiveKeys } from "@/hooks/useLiveKeys";
+import { usePlayableUrl } from "@/hooks/usePlayableUrl";
+import { mediaApi, presentationApi, settingsApi } from "@/lib/api";
+import { EVENTS, useTauriEvent } from "@/lib/events";
 import { isLightColor, resolveFontFamily } from "@/lib/fonts";
+import { runLiveAction } from "@/lib/live";
 import { clipEndAction, mediaKindFromPath, mediaUrl } from "@/lib/media";
 import type {
   AppSettings,
@@ -27,6 +36,7 @@ import type {
   MediaClip,
   MediaPlaybackCommand,
   PresentationItem,
+  ScreenMode,
 } from "@/types";
 
 import "../index.css";
@@ -36,7 +46,12 @@ import "../index.css";
  */
 type ProjectorSettings = Pick<
   AppSettings["presentation"],
-  "background" | "fontSize" | "fontFamily" | "branding" | "repeatVideos"
+  | "background"
+  | "fontSize"
+  | "fontFamily"
+  | "branding"
+  | "repeatVideos"
+  | "fadeMs"
 >;
 
 const FALLBACK_SETTINGS: ProjectorSettings = {
@@ -45,6 +60,7 @@ const FALLBACK_SETTINGS: ProjectorSettings = {
   fontFamily: "Creato Display",
   branding: { position: "bottom", sizePercent: 30 },
   repeatVideos: true,
+  fadeMs: 250,
 };
 
 /**
@@ -69,6 +85,7 @@ function applyProjectorSettings(settings: ProjectorSettings) {
     `"${resolveFontFamily(settings.fontFamily)}"`,
   );
   root.style.setProperty("--pres-size", `${settings.fontSize}px`);
+  root.style.setProperty("--pres-fade", `${settings.fadeMs}ms`);
 
   // Branding is sized relative to the projected words, so a church with a big
   // screen and a church with a small one both get a sensible overlay.
@@ -87,93 +104,124 @@ function applyProjectorSettings(settings: ProjectorSettings) {
   document.body.style.background = settings.background;
 }
 
-/** Renders the currently projected item, or the idle slate. */
+/** A projected item and whether it is on its way out. */
+interface Layer {
+  item: PresentationItem;
+  leaving: boolean;
+}
+
+/**
+ * Everything the congregation sees.
+ *
+ * The next item fades in on top of the one before it, which is dropped once it
+ * is covered. Black, Logo and Clear are covers over the item rather than
+ * replacements for it, so the operator can come straight back to it.
+ */
 function PresentationScreen() {
-  const [item, setItem] = useState<PresentationItem | null>(null);
-  const [connected, setConnected] = useState(false);
-  const [branding, setBranding] = useState<BrandingSettings>(
-    FALLBACK_SETTINGS.branding,
-  );
-  // The saved answer to "when a video reaches the end: stop or start again".
-  // It is the default for every video, and a per-file choice on the Media
-  // screen overrides it for that file.
-  const [repeatVideos, setRepeatVideos] = useState(
-    FALLBACK_SETTINGS.repeatVideos,
+  const [layers, setLayers] = useState<Layer[]>([]);
+  const [mode, setMode] = useState<ScreenMode>("normal");
+  const [settings, setSettings] =
+    useState<ProjectorSettings>(FALLBACK_SETTINGS);
+
+  const show = useCallback(
+    (next: { item?: PresentationItem | null; mode: ScreenMode }) => {
+      setMode(next.mode);
+      const item = next.item;
+      setLayers((current) => {
+        if (!item) {
+          return [];
+        }
+        const top = current[current.length - 1];
+        if (top?.item.id === item.id) {
+          return [...current.slice(0, -1), { item, leaving: false }];
+        }
+        return [
+          ...(top ? [{ ...top, leaving: true }] : []),
+          { item, leaving: false },
+        ];
+      });
+    },
+    [],
   );
 
-  const applySettings = useCallback((settings: ProjectorSettings) => {
-    applyProjectorSettings(settings);
-    setBranding(settings.branding ?? FALLBACK_SETTINGS.branding);
-    setRepeatVideos(settings.repeatVideos ?? FALLBACK_SETTINGS.repeatVideos);
+  const applySettings = useCallback((next: ProjectorSettings) => {
+    applyProjectorSettings(next);
+    setSettings(next);
   }, []);
 
+  useTauriEvent(EVENTS.presentationChanged, show);
+  useTauriEvent(EVENTS.presentationSettings, applySettings);
+
+  // The events above cover changes made while this window is up. The window is
+  // usually opened *by* the first item, so that one has to be asked for.
   useEffect(() => {
-    const unlisteners: Array<() => void> = [];
-    let disposed = false;
-
-    /** Keeps a subscription, or closes it straight away if we already left. */
-    const track = (unlisten: () => void) => {
-      if (disposed) {
-        unlisten();
-        return;
-      }
-      unlisteners.push(unlisten);
-    };
-
-    subscribeToPresentation((next) => {
-      setItem(next);
-      setConnected(true);
-    }).then(track);
-
-    listen(EVENTS.presentationDisplayOpened, () => setConnected(true)).then(
-      track,
-    );
-
-    // How projected content should look. The event covers changes made while
-    // Selah is running; the initial read covers a window opened later.
-    listen<ProjectorSettings>(EVENTS.presentationSettings, (event) => {
-      applySettings(event.payload);
-    }).then(track);
-
+    presentationApi
+      .getPresentationState()
+      .then((state) => show({ item: state.current, mode: state.mode }))
+      .catch(() => undefined);
     settingsApi
       .getSettings()
-      .then((settings) => applySettings(settings.presentation))
+      .then((saved) => applySettings(saved.presentation))
       .catch(() => applySettings(FALLBACK_SETTINGS));
+  }, [applySettings, show]);
 
-    return () => {
-      disposed = true;
-      unlisteners.forEach((unlisten) => unlisten());
-    };
-  }, [applySettings]);
-
-  if (!item) {
-    return (
-      <div className="pres-stage">
-        <div className="pres-shell pres-shell--idle">
-          <div className="pres-idle">
-            {/*
-              Gold mark on black, no tile — the tile is navy and would vanish
-              against the projector background.
-            */}
-            <SelahIcon size={120} title="Selah" />
-            <div className="pres-idle__mark">SELAH</div>
-            <p className="pres-idle__hint">
-              {connected
-                ? "Ready — nothing is on screen right now"
-                : "Waiting for the operator screen…"}
-            </p>
-          </div>
-        </div>
-        <BrandingOverlay branding={branding} />
-      </div>
+  // Drop the covered layer once the fade over it has finished.
+  const fading = layers.length > 1;
+  useEffect(() => {
+    if (!fading) {
+      return undefined;
+    }
+    const timer = window.setTimeout(
+      () => setLayers((current) => current.slice(-1)),
+      settings.fadeMs + 50,
     );
-  }
+    return () => window.clearTimeout(timer);
+  }, [fading, layers, settings.fadeMs]);
+
+  // This window can hold the keyboard after it opens, so a clicker has to work
+  // here as well as on the operator's screen.
+  useLiveKeys(
+    useCallback((action) => {
+      void runLiveAction(action).catch(() => undefined);
+    }, []),
+  );
+
+  const branding = settings.branding ?? FALLBACK_SETTINGS.branding;
+  const showLogo = mode === "logo" || (mode === "normal" && layers.length === 0);
 
   return (
     <div className="pres-stage">
-      <ProjectedItem item={item} repeatVideos={repeatVideos} />
+      {layers.map(({ item, leaving }) => (
+        <div key={item.id} className="pres-layer">
+          <ProjectedItem
+            item={item}
+            settings={settings}
+            hidden={leaving || mode !== "normal"}
+          />
+        </div>
+      ))}
+      <div className="pres-cover pres-cover--clear" data-on={mode === "clear"} />
       <BrandingOverlay branding={branding} />
+      <div className="pres-cover pres-cover--logo" data-on={showLogo}>
+        <LogoSlate branding={branding} />
+      </div>
+      <div className="pres-cover pres-cover--black" data-on={mode === "black"} />
     </div>
+  );
+}
+
+/** The church's own logo and name, or Selah's mark when none is set. */
+function LogoSlate({ branding }: { branding: BrandingSettings }) {
+  const text = branding.text?.trim();
+  const logo = branding.logo?.trim();
+  if (!text && !logo) {
+    return <SelahIcon size={120} title="Selah" />;
+  }
+  return (
+    <>
+      {logo ? <img className="pres-slate__logo" src={mediaUrl(logo)} alt="" /> : null}
+      {text ? <p className="pres-slate__text">{text}</p> : null}
+    </>
   );
 }
 
@@ -206,12 +254,16 @@ function BrandingOverlay({ branding }: { branding: BrandingSettings }) {
 
 function ProjectedItem({
   item,
-  repeatVideos,
+  settings,
+  hidden,
 }: {
   item: PresentationItem;
-  /** Saved "stop or repeat" answer, used when the item carries no choice. */
-  repeatVideos: boolean;
+  settings: ProjectorSettings;
+  /** Covered up or on its way out: media must hold still and stay quiet. */
+  hidden: boolean;
 }) {
+  // Words are measured again whenever anything that changes their size does.
+  const fitKey = `${settings.fontSize}/${settings.fontFamily}`;
   const payload = item.payload;
 
   switch (payload.kind) {
@@ -221,12 +273,14 @@ function ProjectedItem({
           payload={payload}
           title={item.title}
           itemId={item.id}
-          repeatVideos={repeatVideos}
+          repeatVideos={settings.repeatVideos}
+          hidden={hidden}
         />
       );
     case "song":
       return (
         <ProjectedText
+          fitKey={fitKey}
           heading={payload.title}
           label={payload.label}
           text={payload.text}
@@ -236,6 +290,7 @@ function ProjectedItem({
     case "scripture":
       return (
         <ProjectedText
+          fitKey={fitKey}
           // A heading typed by the operator wins; otherwise the reference.
           heading={payload.heading ?? payload.reference}
           label={payload.translation}
@@ -247,6 +302,7 @@ function ProjectedItem({
     case "text":
       return (
         <ProjectedText
+          fitKey={fitKey}
           heading={payload.heading ?? item.title}
           text={payload.text}
           // Notices get their own look so the congregation can tell an
@@ -266,6 +322,7 @@ function ProjectedText({
   headingSize,
   textSize,
   variant = "words",
+  fitKey,
 }: {
   heading?: string;
   label?: string;
@@ -275,10 +332,36 @@ function ProjectedText({
   headingSize?: number;
   textSize?: number;
   variant?: "words" | "notice";
+  fitKey: string;
 }) {
+  const article = useRef<HTMLElement | null>(null);
+
+  // Long words are drawn smaller rather than running off the screen.
+  useLayoutEffect(() => {
+    const element = article.current;
+    if (!element) {
+      return undefined;
+    }
+    const fit = () => {
+      for (let scale = 1; scale >= 0.35; scale -= 0.05) {
+        element.style.setProperty("--pres-fit", scale.toFixed(2));
+        if (element.scrollHeight <= element.clientHeight + 1) {
+          break;
+        }
+      }
+    };
+    fit();
+    void document.fonts.ready.then(fit);
+    window.addEventListener("resize", fit);
+    return () => window.removeEventListener("resize", fit);
+  }, [heading, label, text, headingSize, textSize, fitKey]);
+
   return (
     <div className={`pres-shell pres-shell--${variant}`}>
-      <article className={`pres-scripture pres-scripture--${variant}`}>
+      <article
+        ref={article}
+        className={`pres-scripture pres-scripture--${variant}`}
+      >
         <header className="pres-content__head">
           {heading ? (
             <h1
@@ -326,14 +409,16 @@ function ProjectedMedia({
   title,
   itemId,
   repeatVideos,
+  hidden,
 }: {
   payload: Extract<ContentPayload, { kind: "media" }>;
   title: string;
   itemId: string;
   /** Saved "stop or repeat" answer; a per-file choice in the item wins. */
   repeatVideos: boolean;
+  hidden: boolean;
 }) {
-  const source = mediaUrl(payload.path);
+  const { src: source, onError } = usePlayableUrl(payload.path);
   const kind = payload.mediaKind ?? mediaKindFromPath(payload.path);
   const heading = payload.heading ?? title;
   const player = useRef<HTMLVideoElement | HTMLAudioElement | null>(null);
@@ -406,6 +491,23 @@ function ProjectedMedia({
       reportElement(element, true);
     }
   }
+
+  // Hold still while covered, and carry on from the same place afterwards.
+  const resume = useRef(false);
+  useEffect(() => {
+    const element = player.current;
+    if (!element) {
+      return;
+    }
+    if (hidden) {
+      // Not loaded yet counts as playing: it was about to start.
+      resume.current = !element.paused || element.readyState === 0;
+      element.pause();
+    } else if (resume.current) {
+      resume.current = false;
+      void element.play().catch(() => undefined);
+    }
+  }, [hidden]);
 
   // Commands from the operator screen, and reports back to it.
   useEffect(() => {
@@ -504,6 +606,7 @@ function ProjectedMedia({
             ref={elementRef}
             className="pres-media"
             src={source}
+            onError={onError}
             autoPlay
             playsInline
             /*
@@ -540,6 +643,7 @@ function ProjectedMedia({
             <audio
               ref={elementRef}
               src={source}
+              onError={onError}
               autoPlay
               onPlay={(event) => reportElement(event.currentTarget)}
               onPause={(event) => reportElement(event.currentTarget)}
@@ -548,7 +652,7 @@ function ProjectedMedia({
             />
           </div>
         ) : (
-          <img className="pres-media" src={source} alt={heading} />
+          <img className="pres-media" src={mediaUrl(payload.path)} alt={heading} />
         )}
       </div>
     </div>

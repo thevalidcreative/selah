@@ -166,7 +166,7 @@ pub fn search_bible(
 /// operator typed (`"`, `*`, `-`, `:`) cannot be read as search syntax.
 ///
 /// `None` means there was nothing searchable to begin with.
-fn search_terms(query: &str) -> Option<String> {
+pub(crate) fn search_terms(query: &str) -> Option<String> {
     let words: Vec<String> = query
         .split(|c: char| !c.is_alphanumeric() && c != '\'')
         .filter(|word| !word.is_empty())

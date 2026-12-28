@@ -814,6 +814,66 @@ impl<'a> PresentationRepository<'a> {
         Ok(())
     }
 
+    pub fn rename(&self, id: &str, name: &str) -> Result<(), AppError> {
+        self.conn.execute(
+            "UPDATE presentations SET name = ?1, updated_at = ?2 WHERE id = ?3",
+            params![name, Self::now(), id],
+        )?;
+        Ok(())
+    }
+
+    /// Copies a presentation with all its items under a new name.
+    pub fn duplicate(&self, id: &str) -> Result<Presentation, AppError> {
+        let source = self
+            .get(id)?
+            .ok_or_else(|| AppError::Presentation("this plan no longer exists".to_string()))?;
+        let tx = self.conn.unchecked_transaction()?;
+        let copy = self.create(&format!("{} (copy)", source.name))?;
+        for item in &source.items {
+            tx.execute(
+                "INSERT INTO presentation_items (id, presentation_id, type, position, payload)
+                 VALUES (?1, ?2, ?3, ?4, ?5)",
+                params![
+                    uuid::Uuid::new_v4().to_string(),
+                    copy.id,
+                    item.type_name,
+                    item.position,
+                    item.payload
+                ],
+            )?;
+        }
+        tx.commit()?;
+        Ok(copy)
+    }
+
+    /// Puts items in the order given. Items not named keep their relative order
+    /// at the end, so a list that is slightly out of date never loses anything.
+    pub fn reorder(&self, presentation_id: &str, item_ids: &[String]) -> Result<(), AppError> {
+        let mut existing: Vec<String> = self
+            .get(presentation_id)?
+            .map(|p| p.items.into_iter().map(|item| item.id).collect())
+            .unwrap_or_default();
+        existing.sort_by_key(|id| {
+            item_ids
+                .iter()
+                .position(|wanted| wanted == id)
+                .unwrap_or(usize::MAX)
+        });
+        let tx = self.conn.unchecked_transaction()?;
+        for (index, id) in existing.iter().enumerate() {
+            tx.execute(
+                "UPDATE presentation_items SET position = ?1 WHERE id = ?2",
+                params![index as i64 + 1, id],
+            )?;
+        }
+        tx.execute(
+            "UPDATE presentations SET updated_at = ?1 WHERE id = ?2",
+            params![Self::now(), presentation_id],
+        )?;
+        tx.commit()?;
+        Ok(())
+    }
+
     pub fn delete(&self, id: &str) -> Result<(), AppError> {
         self.conn
             .execute("DELETE FROM presentations WHERE id = ?1", [id])?;

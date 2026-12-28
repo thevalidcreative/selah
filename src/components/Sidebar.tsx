@@ -4,8 +4,8 @@ import {
   FolderOpen,
   Home,
   Images,
+  ListOrdered,
   Music,
-  Presentation,
   Radio,
   Settings,
   type LucideIcon,
@@ -27,14 +27,15 @@ type NavGroup = {
 };
 
 /**
- * Grouped like a desktop application rather than a flat website menu: the two
- * screens an operator touches during a service (Home, Live) are separated from
+ * Grouped like a desktop application rather than a flat website menu: the screens
+ * used to prepare and run a service (Home, Plan, Live) are separated from
  * the content library.
  */
 const GROUPS: NavGroup[] = [
   {
     items: [
       { to: "/", label: "Home", icon: Home },
+      { to: "/plan", label: "Plan", icon: ListOrdered },
       { to: "/live", label: "Live", icon: Radio },
     ],
   },
@@ -44,7 +45,6 @@ const GROUPS: NavGroup[] = [
       { to: "/bible", label: "Bible", icon: FolderOpen },
       { to: "/songs", label: "Songs", icon: Music },
       { to: "/media", label: "Media", icon: Images },
-      { to: "/presentations", label: "Presentations", icon: Presentation },
     ],
   },
 ];

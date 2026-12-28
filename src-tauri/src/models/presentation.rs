@@ -117,7 +117,11 @@ impl MediaClip {
 /// build loading cleanly — a saved item must never become unreadable just
 /// because a field was added.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(tag = "kind", rename_all = "camelCase")]
+#[serde(
+    tag = "kind",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
 pub enum ContentPayload {
     /// A resolved passage, ready for display (no DB access needed in the
     /// presentation window).
@@ -336,6 +340,23 @@ impl PresentationItem {
     }
 }
 
+/// What the projector is doing with the current item.
+///
+/// Every mode but `Normal` hides the item without losing the place in the
+/// service, so the operator can always come back to where they were.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ScreenMode {
+    #[default]
+    Normal,
+    /// Nothing at all: a black screen.
+    Black,
+    /// The church's own logo and name.
+    Logo,
+    /// The background, without words or media.
+    Clear,
+}
+
 /// The state of the live presentation engine (what is on the projector).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -343,6 +364,15 @@ pub struct PresentationState {
     pub current: Option<PresentationItem>,
     pub queue: Vec<PresentationItem>,
     pub history: Vec<PresentationItem>,
+    #[serde(default)]
+    pub mode: ScreenMode,
+    /// The service plan being run, if any.
+    #[serde(default)]
+    pub plan_id: Option<String>,
+    /// Slide ids of that plan in order. Anything else in the queue was shown
+    /// on the spot and is not part of the plan.
+    #[serde(skip)]
+    pub plan_slides: Vec<String>,
 }
 
 /// A saved presentation (rows in the `presentations` table).

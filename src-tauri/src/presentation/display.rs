@@ -114,7 +114,14 @@ impl DisplayManager {
             ));
         }
 
-        let target = self.target().unwrap_or(displays[0].index);
+        // With no choice saved, prefer a screen that is not the operator's own.
+        let target = self.target().unwrap_or_else(|| {
+            displays
+                .iter()
+                .find(|d| !d.is_primary)
+                .unwrap_or(&displays[0])
+                .index
+        });
         let display = displays
             .iter()
             .find(|d| d.index == target)

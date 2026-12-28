@@ -150,7 +150,7 @@ pub fn remove_media(id: String, state: State<'_, AppState>) -> CommandResult<()>
 /// `asset:` URL by the frontend; this command checks the file is real and that
 /// Selah can present it, then projects it.
 #[tauri::command]
-pub fn project_media(
+pub async fn project_media(
     request: ProjectMediaRequest,
     app: AppHandle,
     state: State<'_, AppState>,

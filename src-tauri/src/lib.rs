@@ -12,6 +12,7 @@
 //! in the modules below.
 
 pub mod audio;
+pub mod backup;
 pub mod bible;
 pub mod commands;
 pub mod db;
@@ -20,6 +21,7 @@ pub mod events;
 pub mod logging;
 pub mod media;
 pub mod models;
+pub mod plan;
 pub mod presentation;
 pub mod scripture;
 pub mod songs;
@@ -36,6 +38,7 @@ pub fn run() {
     use tauri::Manager;
 
     tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
             // Paths first: logging writes into `<AppData>/logs`.
             let paths = storage::AppPaths::init(app.handle())?;

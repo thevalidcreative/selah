@@ -14,7 +14,8 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Separator } from "@/components/ui/separator";
 import { Switch } from "@/components/ui/switch";
-import { clipEndAction, formatClipTime, mediaUrl } from "@/lib/media";
+import { usePlayableUrl } from "@/hooks/usePlayableUrl";
+import { clipEndAction, formatClipTime } from "@/lib/media";
 import type { MediaClip, MediaItem } from "@/types";
 
 /**
@@ -54,6 +55,7 @@ export default function VideoClipDialog({
   /** Shows the video now, using what is on the sliders. */
   onShow: (clip: MediaClip) => void;
 }) {
+  const playable = usePlayableUrl(item?.path ?? "");
   const preview = useRef<HTMLVideoElement | null>(null);
   /** Which file the sliders were last loaded for, so saving does not blank them. */
   const loadedFor = useRef<string | null>(null);
@@ -162,7 +164,8 @@ export default function VideoClipDialog({
               // Operator-only preview. The congregation's screen is a separate
               // window that plays the file itself.
               className="max-h-[40vh] w-full rounded-lg bg-black"
-              src={mediaUrl(item.path)}
+              src={playable.src}
+              onError={playable.onError}
               controls
               preload="metadata"
               onLoadedMetadata={(event) => {

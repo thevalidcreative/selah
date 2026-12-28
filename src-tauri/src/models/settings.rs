@@ -232,6 +232,15 @@ pub struct PresentationSettings {
     /// else needs touching.
     #[serde(default = "default_repeat_videos")]
     pub repeat_videos: bool,
+    /// How long one slide takes to fade into the next, in milliseconds. Zero is
+    /// a straight cut.
+    #[serde(default = "default_fade_ms")]
+    pub fade_ms: u32,
+}
+
+/// A short fade: soft, but never behind the singing.
+fn default_fade_ms() -> u32 {
+    250
 }
 
 /// Whether video repeats by default.
@@ -254,6 +263,7 @@ impl Default for PresentationSettings {
             follow_live: true,
             branding: BrandingSettings::default(),
             repeat_videos: default_repeat_videos(),
+            fade_ms: default_fade_ms(),
         }
     }
 }
@@ -292,6 +302,10 @@ impl PresentationSettings {
             fixed.font_size = Self::default().font_size;
             changed = true;
         }
+        if self.fade_ms > MAX_FADE_MS {
+            fixed.fade_ms = MAX_FADE_MS;
+            changed = true;
+        }
         if self.font_family.trim().is_empty() {
             fixed.font_family = Self::default().font_family;
             changed = true;
@@ -307,6 +321,8 @@ impl PresentationSettings {
     }
 }
 
+/// Longest fade; anything slower leaves the words behind the service.
+const MAX_FADE_MS: u32 = 2000;
 /// Smallest projector font size considered readable (theatre/back-of-room).
 const MIN_FONT_SIZE: u32 = 16;
 /// Largest projector font size; above this a single word fills the screen.
@@ -413,11 +429,13 @@ mod tests {
             // A settings document written before the choice existed has no
             // `repeatVideos` key at all; `serde` fills the default in.
             repeat_videos: crate::models::settings::default_repeat_videos(),
+            fade_ms: 60_000,
         };
         let (fixed, changed) = broken.sanitized();
         assert!(changed);
         assert_eq!(fixed.background, "#000000");
         assert_eq!(fixed.font_size, 64);
+        assert_eq!(fixed.fade_ms, MAX_FADE_MS);
         assert_eq!(fixed.font_family, "Creato Display");
         // Fields that were already valid are left alone.
         assert!(!fixed.fullscreen);

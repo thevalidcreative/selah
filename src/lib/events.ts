@@ -15,7 +15,6 @@ import type {
   MediaPlaybackState,
   PresentationChangedEvent,
   PresentationDisplayEvent,
-  PresentationItem,
   PresentationSettingsEvent,
   Transcript,
   VadSegmentEvent,
@@ -84,19 +83,4 @@ export function useTauriEvent<K extends EventName>(
       unlisten?.();
     };
   }, [event]);
-}
-
-/**
- * Presentation-window helper: watch the projection stream and report the
- * currently displayed item (or `null` when the screen was cleared).
- */
-export async function subscribeToPresentation(
-  onItem: (item: PresentationItem | null) => void,
-): Promise<UnlistenFn> {
-  return listen<PresentationChangedEvent>(
-    EVENTS.presentationChanged,
-    (e) => {
-      onItem(e.payload.item ?? null);
-    },
-  );
 }

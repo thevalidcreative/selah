@@ -49,6 +49,7 @@ pub struct DetectionEvent {
 #[serde(rename_all = "camelCase")]
 pub struct PresentationChangedEvent {
     pub item: Option<PresentationItem>,
+    pub mode: crate::models::presentation::ScreenMode,
     pub projected: bool,
 }
 
@@ -72,6 +73,8 @@ pub struct PresentationSettingsEvent {
     /// projector so a Save changes a video that is on the screen right now,
     /// instead of only the next one.
     pub repeat_videos: bool,
+    /// How long one slide takes to fade into the next. Zero is a straight cut.
+    pub fade_ms: u32,
 }
 
 impl From<&crate::models::settings::PresentationSettings> for PresentationSettingsEvent {
@@ -84,6 +87,7 @@ impl From<&crate::models::settings::PresentationSettings> for PresentationSettin
             follow_live: settings.follow_live,
             branding: settings.branding.clone(),
             repeat_videos: settings.repeat_videos,
+            fade_ms: settings.fade_ms,
         }
     }
 }

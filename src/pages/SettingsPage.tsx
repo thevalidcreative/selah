@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import {
+  Archive,
   CheckCircle2,
   FolderOpen,
   HardDrive,
@@ -18,6 +19,7 @@ import PageHeader, {
 } from "@/components/PageHeader";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
@@ -35,6 +37,7 @@ import { FONT_OPTIONS, isLightColor, resolveFontFamily } from "@/lib/fonts";
 import { mediaUrl } from "@/lib/media";
 import {
   audioApi,
+  backupApi,
   bibleApi,
   mediaApi,
   presentationApi,
@@ -149,6 +152,9 @@ export default function SettingsPage() {
           <TabsTrigger value="database">
             <HardDrive className="size-3.5" /> Bible text
           </TabsTrigger>
+          <TabsTrigger value="backup">
+            <Archive className="size-3.5" /> Backup
+          </TabsTrigger>
         </TabsList>
 
         <TabsContent value="general">
@@ -168,6 +174,9 @@ export default function SettingsPage() {
         </TabsContent>
         <TabsContent value="database">
           <DatabaseSection />
+        </TabsContent>
+        <TabsContent value="backup">
+          <BackupSection />
         </TabsContent>
       </Tabs>
 
@@ -875,6 +884,25 @@ function PresentationSection({
             />
           </div>
 
+          <div className="space-y-1.5">
+            <Label htmlFor="slide-change">When the slide changes</Label>
+            <Select
+              value={String(presentation.fadeMs)}
+              onValueChange={(value) =>
+                update({ presentation: { fadeMs: Number(value) } })
+              }
+            >
+              <SelectTrigger id="slide-change">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="0">Change at once</SelectItem>
+                <SelectItem value="250">Quick fade</SelectItem>
+                <SelectItem value="600">Slow fade</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+
           <div className="space-y-3 rounded-lg border border-border/60 p-3 sm:col-span-2">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
@@ -1383,6 +1411,82 @@ function DatabaseSection() {
           { label: "Internet needed", value: "Never" },
         ]}
       />
+    </Panel>
+  );
+}
+
+// ------------------------------------------------------------------ backup
+
+function BackupSection() {
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [chosen, setChosen] = useState<string | null>(null);
+
+  async function attempt(action: () => Promise<void>) {
+    setBusy(true);
+    setNotice(null);
+    setError(null);
+    try {
+      await action();
+    } catch (e: unknown) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Panel title="Backup">
+      <div className="space-y-4">
+        <p className="text-sm text-muted-foreground">
+          A backup is one file with your songs, service plans, Bibles and
+          settings. Keep it on a USB stick, or use it to set up another
+          computer. Pictures and videos are not inside it, so copy their folder
+          as well.
+        </p>
+        <div className="flex flex-wrap gap-2">
+          <Button
+            disabled={busy}
+            onClick={() =>
+              void attempt(async () => {
+                const path = await backupApi.backupLibrary();
+                if (path) {
+                  setNotice(`Backup saved to ${path}`);
+                }
+              })
+            }
+          >
+            <Save className="size-4" /> Save a backup
+          </Button>
+          <Button
+            variant="outline"
+            disabled={busy}
+            onClick={() =>
+              void attempt(async () => setChosen(await backupApi.chooseBackup()))
+            }
+          >
+            <RotateCcw className="size-4" /> Restore a backup
+          </Button>
+        </div>
+        {notice ? (
+          <p className="selectable text-sm break-all text-success">{notice}</p>
+        ) : null}
+        {error ? (
+          <p role="alert" className="text-sm text-destructive">
+            {error}
+          </p>
+        ) : null}
+      </div>
+      {chosen ? (
+        <ConfirmDialog
+          title="Replace everything with this backup?"
+          description="Your songs, plans, Bibles and settings will become the ones in the backup, and Selah will restart. A copy of what you have now is kept in Selah's data folder, under backups."
+          action="Replace and restart"
+          onConfirm={() => void attempt(() => backupApi.restoreLibrary(chosen))}
+          onClose={() => setChosen(null)}
+        />
+      ) : null}
     </Panel>
   );
 }
