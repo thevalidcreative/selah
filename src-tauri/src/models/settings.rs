@@ -506,14 +506,20 @@ mod tests {
         assert!(changed);
         assert_eq!(fixed.logo, None);
 
+        // An absolute path needs a drive letter on Windows.
+        let absolute = if cfg!(windows) {
+            r"C:\Users\someone\logo.png"
+        } else {
+            "/Users/someone/logo.png"
+        };
         let right = BrandingSettings {
-            logo: Some("/Users/someone/logo.png".to_string()),
+            logo: Some(absolute.to_string()),
             size_percent: 40,
             ..BrandingSettings::default()
         };
         let (fixed, changed) = right.sanitized();
         assert!(!changed);
-        assert_eq!(fixed.logo.as_deref(), Some("/Users/someone/logo.png"));
+        assert_eq!(fixed.logo.as_deref(), Some(absolute));
     }
 
     #[test]
