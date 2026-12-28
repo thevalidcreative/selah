@@ -108,8 +108,11 @@ impl Sharing {
             return;
         }
         if let Some(old) = running.take() {
+            let port = old.port;
             old.server.unblock();
             let _ = old.thread.join();
+            drop(old.server);
+            wait_until_free(port);
         }
         *lock(&self.problem) = None;
         if settings.reach == Reach::Off {
@@ -178,6 +181,18 @@ impl Sharing {
             code: running.settings.code.clone(),
             problem,
         }
+    }
+}
+
+/// The old server lets go of its port a moment after it was stopped. Without
+/// waiting, the next one would move to another port, and every address already
+/// given to OBS or a phone would be wrong.
+fn wait_until_free(port: u16) {
+    for _ in 0..80 {
+        if std::net::TcpListener::bind(("0.0.0.0", port)).is_ok() {
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(25));
     }
 }
 
