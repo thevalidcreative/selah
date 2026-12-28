@@ -1,0 +1,147 @@
+# Runs the test suites on Linux, Windows and macOS. Never publishes anything;
+# releases are handled by build-app.yml.
+name: Tests
+
+on:
+  push:
+    paths-ignore: ["**/*.md", "LICENSE"]
+  pull_request:
+    paths-ignore: ["**/*.md", "LICENSE"]
+  workflow_dispatch:
+    inputs:
+      filter:
+        description: "Only run Rust tests whose name contains this (empty = all)."
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # `ort` is built with the api-23 feature, so it needs ONNX Runtime 1.23+.
+  ORT_VERSION: "1.23.2"
+  MODEL_REPO: onnx-community/moonshine-tiny-ONNX
+  MODEL_REVISION: a6da1241cd305dcd64eab1edbd615f2bb9aabb95
+  CARGO_PROFILE_DEV_DEBUG: "0"
+
+jobs:
+  frontend:
+    name: Frontend
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm lint
+      - run: pnpm test
+      - run: pnpm build
+
+  rust:
+    name: Rust (${{ matrix.name }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Linux
+            os: ubuntu-22.04
+            ort: linux-x64
+            ext: tgz
+            lib: libonnxruntime.so
+          - name: Windows
+            os: windows-latest
+            ort: win-x64
+            ext: zip
+            lib: onnxruntime.dll
+          - name: macOS
+            os: macos-latest
+            ort: osx-arm64
+            ext: tgz
+            lib: libonnxruntime.dylib
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Linux system dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libwebkit2gtk-4.1-dev build-essential libxdo-dev libssl-dev \
+            libayatana-appindicator3-dev librsvg2-dev libasound2-dev libpulse-dev
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      # The Tauri build script requires a file in resources/, and the speech
+      # tests load the library from ORT_DYLIB_PATH.
+      - name: Fetch ONNX Runtime
+        run: |
+          set -euo pipefail
+          NAME="onnxruntime-${{ matrix.ort }}-${ORT_VERSION}"
+          curl -sSfL --retry 3 -o "ort.${{ matrix.ext }}" \
+            "https://github.com/microsoft/onnxruntime/releases/download/v${ORT_VERSION}/${NAME}.${{ matrix.ext }}"
+          if [ "${{ matrix.ext }}" = zip ]; then unzip -q ort.zip; else tar -xzf ort.tgz; fi
+          cp -L "${NAME}/lib/${{ matrix.lib }}" src-tauri/resources/
+          node -p '"ORT_DYLIB_PATH=" + require("path").resolve("src-tauri/resources/${{ matrix.lib }}")' >> "$GITHUB_ENV"
+
+      # The frontend is only needed to exist for the app crate to compile.
+      - name: Create placeholder frontend
+        run: mkdir -p dist && echo '<!doctype html>' > dist/index.html
+
+      - name: Check formatting
+        if: runner.os == 'Linux'
+        run: cargo fmt --manifest-path src-tauri/Cargo.toml --check
+
+      - name: Rust tests
+        env:
+          FILTER: ${{ inputs.filter }}
+        run: cargo test --locked --no-fail-fast --manifest-path src-tauri/Cargo.toml -- ${FILTER:+"$FILTER"}
+
+      - name: Cache speech model
+        id: model
+        if: ${{ !cancelled() }}
+        uses: actions/cache@v4
+        with:
+          path: speech-model
+          key: moonshine-${{ env.MODEL_REVISION }}
+          enableCrossOsArchive: true
+
+      - name: Fetch speech model
+        if: ${{ !cancelled() && steps.model.outputs.cache-hit != 'true' }}
+        run: |
+          set -euo pipefail
+          mkdir -p speech-model
+          BASE="https://huggingface.co/${MODEL_REPO}/resolve/${MODEL_REVISION}"
+          for f in onnx/encoder_model_quantized.onnx onnx/decoder_model_quantized.onnx tokenizer.json; do
+            curl -sSfL --retry 3 -o "speech-model/$(basename "$f")" "$BASE/$f"
+          done
+
+      - name: Real speech transcription
+        if: ${{ !cancelled() }}
+        timeout-minutes: 15
+        run: |
+          export SELAH_MOONSHINE_MODEL="$(node -p 'require("path").resolve("speech-model")')"
+          export SELAH_MOONSHINE_WAV="$(node -p 'require("path").resolve("src-tauri/tests/fixtures/shepherd.wav")')"
+          cargo test --locked --manifest-path src-tauri/Cargo.toml --test moonshine_transcription -- --ignored --nocapture
+
+      - name: Clippy
+        if: ${{ !cancelled() && runner.os == 'Linux' }}
+        run: cargo clippy --locked --manifest-path src-tauri/Cargo.toml --all-targets
