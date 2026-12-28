@@ -22,8 +22,6 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  # `ort` is built with the api-23 feature, so it needs ONNX Runtime 1.23+.
-  ORT_VERSION: "1.23.2"
   MODEL_REPO: onnx-community/moonshine-tiny-ONNX
   MODEL_REVISION: a6da1241cd305dcd64eab1edbd615f2bb9aabb95
   CARGO_PROFILE_DEV_DEBUG: "0"
@@ -55,19 +53,10 @@ jobs:
         include:
           - name: Linux
             os: ubuntu-22.04
-            ort: linux-x64
-            ext: tgz
-            lib: libonnxruntime.so
           - name: Windows
             os: windows-latest
-            ort: win-x64
-            ext: zip
-            lib: onnxruntime.dll
           - name: macOS
             os: macos-latest
-            ort: osx-arm64
-            ext: tgz
-            lib: libonnxruntime.dylib
     defaults:
       run:
         shell: bash
@@ -90,18 +79,12 @@ jobs:
         with:
           workspaces: src-tauri
 
-      # The Tauri build script requires a file in resources/, and the speech
-      # tests load the library from ORT_DYLIB_PATH.
+      # The speech tests load the library from ORT_DYLIB_PATH.
       - name: Fetch ONNX Runtime
         run: |
-          set -euo pipefail
-          NAME="onnxruntime-${{ matrix.ort }}-${ORT_VERSION}"
-          curl -sSfL --retry 3 -o "ort.${{ matrix.ext }}" \
-            "https://github.com/microsoft/onnxruntime/releases/download/v${ORT_VERSION}/${NAME}.${{ matrix.ext }}"
-          # Windows runners have no unzip; the system bsdtar reads zip files.
-          if [ "${{ matrix.ext }}" = zip ]; then /c/Windows/System32/tar.exe -xf ort.zip; else tar -xzf ort.tgz; fi
-          cp -L "${NAME}/lib/${{ matrix.lib }}" src-tauri/resources/
-          node -p '"ORT_DYLIB_PATH=" + require("path").resolve("src-tauri/resources/${{ matrix.lib }}")' >> "$GITHUB_ENV"
+          LIB="$(packaging/fetch-onnxruntime.sh)"
+          if [ "$RUNNER_OS" = Windows ]; then LIB="$(cygpath -m "$LIB")"; fi
+          echo "ORT_DYLIB_PATH=$LIB" >> "$GITHUB_ENV"
 
       # The frontend is only needed to exist for the app crate to compile.
       - name: Create placeholder frontend

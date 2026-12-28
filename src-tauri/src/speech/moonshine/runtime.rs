@@ -53,10 +53,31 @@ fn system_search_dirs() -> Vec<PathBuf> {
     .collect()
 }
 
+/// Every path to try, bundled copies first.
+///
+/// Installers keep the `resources/` prefix from `tauri.conf.json`, so the
+/// shipped library lives in `<resource dir>/resources/`.
+fn candidate_paths(
+    exe_dir: Option<&Path>,
+    resource_dir: Option<&Path>,
+    search_dirs: &[PathBuf],
+) -> Vec<PathBuf> {
+    let mut dirs: Vec<PathBuf> = Vec::new();
+    if let Some(dir) = resource_dir {
+        dirs.push(dir.join("resources"));
+        dirs.push(dir.to_path_buf());
+        dirs.push(dir.join("lib"));
+    }
+    if let Some(dir) = exe_dir {
+        dirs.push(dir.join("resources"));
+        dirs.push(dir.to_path_buf());
+    }
+    dirs.extend_from_slice(search_dirs);
+    dirs.iter().map(|dir| dir.join(DYLIB_NAME)).collect()
+}
+
 /// Performs the actual search. Errors carry the list of candidate paths.
 fn resolve(resource_dir: Option<&Path>, search_dirs: &[PathBuf]) -> Result<PathBuf, AppError> {
-    let mut candidates: Vec<PathBuf> = Vec::new();
-
     if let Some(existing) = std::env::var_os(DYLIB_ENV) {
         let path = PathBuf::from(existing);
         if path.is_file() {
@@ -65,18 +86,9 @@ fn resolve(resource_dir: Option<&Path>, search_dirs: &[PathBuf]) -> Result<PathB
         }
     }
 
-    // Bundled alongside the executable / in the app's resource folder.
-    if let Ok(exe) = std::env::current_exe() {
-        if let Some(dir) = exe.parent() {
-            candidates.push(dir.join(DYLIB_NAME));
-        }
-    }
-    if let Some(dir) = resource_dir {
-        candidates.push(dir.join(DYLIB_NAME));
-        candidates.push(dir.join("lib").join(DYLIB_NAME));
-    }
-
-    candidates.extend(search_dirs.iter().map(|dir| dir.join(DYLIB_NAME)));
+    let exe = std::env::current_exe().ok();
+    let exe_dir = exe.as_deref().and_then(Path::parent);
+    let candidates = candidate_paths(exe_dir, resource_dir, search_dirs);
 
     if let Some(found) = candidates.iter().find(|path| path.is_file()) {
         // Set before `ort` performs its one-time load.
@@ -126,6 +138,21 @@ mod tests {
             Some(value) => std::env::set_var(DYLIB_ENV, value),
             None => std::env::remove_var(DYLIB_ENV),
         }
+    }
+
+    #[test]
+    fn the_installed_resources_folder_is_searched_first() {
+        let resource_dir = Path::new("/usr/lib/Selah");
+        let paths = candidate_paths(
+            Some(Path::new("/usr/bin")),
+            Some(resource_dir),
+            &[PathBuf::from("/usr/local/lib")],
+        );
+        assert_eq!(paths[0], resource_dir.join("resources").join(DYLIB_NAME));
+        assert_eq!(
+            paths.last().unwrap(),
+            &Path::new("/usr/local/lib").join(DYLIB_NAME)
+        );
     }
 
     #[test]

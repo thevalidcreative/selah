@@ -103,10 +103,15 @@ Selah loads ONNX Runtime at start-up rather than linking it. It looks in, in
 order:
 
 1. `ORT_DYLIB_PATH`, if set
-2. the folder holding the Selah executable
-3. the application's resource folder (bundled builds)
+2. the application's resource folder (bundled builds), including its
+   `resources/` subfolder, where installers put it
+3. the folder holding the Selah executable, and `resources/` next to it
 4. `/opt/homebrew/opt/onnxruntime/lib`, `/usr/local/opt/onnxruntime/lib`,
    `/opt/homebrew/lib`, `/usr/local/lib`
+
+Version 1.23 or newer is required; speech recognition hangs on older ones.
+For development, `packaging/fetch-onnxruntime.sh` downloads the right copy into
+`src-tauri/resources/`.
 
 `brew install onnxruntime` may try to build from source on some machines; the
 official release bundle and the `onnxruntime` Python wheel both contain a
