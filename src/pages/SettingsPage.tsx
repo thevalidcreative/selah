@@ -18,6 +18,9 @@ import PageHeader, {
   Panel,
 } from "@/components/PageHeader";
 import SlidePreview from "@/components/plan/SlidePreview";
+import SecondBible from "@/components/settings/SecondBible";
+import ScreenChoices from "@/components/settings/ScreenChoices";
+import SharingPanel from "@/components/settings/SharingPanel";
 import LookFields from "@/components/settings/LookFields";
 import ThemesPanel from "@/components/settings/ThemesPanel";
 import { Badge } from "@/components/ui/badge";
@@ -93,6 +96,7 @@ export default function SettingsPage() {
             speech: { ...current.speech, ...patch.speech },
             presentation: { ...current.presentation, ...patch.presentation },
             media: { ...current.media, ...patch.media },
+            sharing: { ...current.sharing, ...patch.sharing },
           }
         : current,
     );
@@ -170,7 +174,7 @@ export default function SettingsPage() {
           <SpeechSection settings={draft} update={update} />
         </TabsContent>
         <TabsContent value="presentation">
-          <PresentationSection settings={draft} update={update} />
+          <PresentationSection settings={draft} update={update} saved={!dirty} />
         </TabsContent>
         <TabsContent value="media">
           <MediaSection settings={draft} update={update} />
@@ -551,9 +555,11 @@ function SpeechSection({
 function PresentationSection({
   settings,
   update,
+  saved,
 }: {
   settings: Settings | null;
   update: Update;
+  saved: boolean;
 }) {
   const [displays, setDisplays] = useState<DisplayInfo[]>([]);
   const [open, setOpen] = useState(false);
@@ -591,10 +597,7 @@ function PresentationSection({
         await presentationApi.closePresentationWindow();
         setOpen(false);
       } else {
-        await presentationApi.openPresentationWindow(
-          settings.presentation.displayIndex,
-          settings.presentation.fullscreen,
-        );
+        await presentationApi.openPresentationWindow();
         setOpen(true);
       }
     } finally {
@@ -641,35 +644,11 @@ function PresentationSection({
     <>
       <Panel title="Screen for the congregation">
         <div className="grid gap-4 sm:grid-cols-2">
-          <div className="space-y-1.5 sm:col-span-2">
-            <Label htmlFor="presentation-display">Which screen</Label>
-            <Select
-              value={
-                presentation.displayIndex === undefined
-                  ? undefined
-                  : String(presentation.displayIndex)
-              }
-              onValueChange={(value) =>
-                update({ presentation: { displayIndex: Number(value) } })
-              }
-            >
-              <SelectTrigger id="presentation-display">
-                <SelectValue placeholder="The main screen" />
-              </SelectTrigger>
-              <SelectContent>
-                {displays.map((display) => (
-                  <SelectItem key={display.index} value={String(display.index)}>
-                    {display.name ?? `Display ${display.index + 1}`} ·{" "}
-                    {display.size[0]}×{display.size[1]}
-                    {display.isPrimary ? " (primary)" : ""}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-            <p className="text-xs text-muted-foreground">
-              Applied when you press Save settings.
-            </p>
-          </div>
+          <ScreenChoices
+            screens={presentation}
+            displays={displays}
+            onChange={(patch) => update({ presentation: patch })}
+          />
 
           <LookFields
             look={presentation}
@@ -727,6 +706,13 @@ function PresentationSection({
               }
             />
           </div>
+
+          <SecondBible
+            value={presentation.secondTranslationId}
+            onChange={(secondTranslationId) =>
+              update({ presentation: { secondTranslationId } })
+            }
+          />
 
           <div className="space-y-1.5">
             <Label htmlFor="slide-change">When the slide changes</Label>
@@ -1021,6 +1007,12 @@ function PresentationSection({
         presentation={presentation}
         files={files}
         onChange={(patch) => update({ presentation: patch })}
+      />
+
+      <SharingPanel
+        sharing={settings.sharing}
+        saved={saved}
+        onChange={(patch) => update({ sharing: patch })}
       />
     </>
   );

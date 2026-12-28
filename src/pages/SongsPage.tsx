@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
+  Languages,
   ChevronLeft,
   ChevronRight,
   ClipboardPaste,
@@ -36,7 +37,14 @@ type SongDraft = {
   ccliNumber: string;
   /** 1-based section positions as they are sung; empty is straight through. */
   order: number[];
-  sections: { label: string; text: string }[];
+  sections: Section[];
+};
+
+type Section = {
+  label: string;
+  text: string;
+  /** The same words in a second language. */
+  second: string;
 };
 
 function emptyDraft(): SongDraft {
@@ -46,7 +54,7 @@ function emptyDraft(): SongDraft {
     copyright: "",
     ccliNumber: "",
     order: [],
-    sections: [{ label: "Verse 1", text: "" }],
+    sections: [{ label: "Verse 1", text: "", second: "" }],
   };
 }
 
@@ -63,8 +71,9 @@ function draftFromSong(song: Song): SongDraft {
         ? song.sections.map((section) => ({
             label: section.label ?? "",
             text: section.text,
+            second: section.second ?? "",
           }))
-        : [{ label: "Verse 1", text: "" }],
+        : [{ label: "Verse 1", text: "", second: "" }],
   };
 }
 
@@ -131,7 +140,7 @@ export default function SongsPage() {
     setError(null);
   }, []);
 
-  function updateSection(index: number, patch: { label?: string; text?: string }) {
+  function updateSection(index: number, patch: Partial<Section>) {
     setDraft((current) => ({
       ...current,
       sections: current.sections.map((section, position) =>
@@ -145,7 +154,7 @@ export default function SongsPage() {
       ...current,
       sections: [
         ...current.sections,
-        { label: `Verse ${current.sections.length + 1}`, text: "" },
+        { label: `Verse ${current.sections.length + 1}`, text: "", second: "" },
       ],
     }));
   }
@@ -171,6 +180,7 @@ export default function SongsPage() {
       sections: draft.sections.map((section) => ({
         label: section.label || undefined,
         text: section.text,
+        second: section.second || undefined,
       })),
     };
 
@@ -515,7 +525,7 @@ function SongEditor({
   busy: boolean;
   canSave: boolean;
   onDraft: (next: SongDraft) => void;
-  onSection: (index: number, patch: { label?: string; text?: string }) => void;
+  onSection: (index: number, patch: Partial<Section>) => void;
   onAddSection: () => void;
   onRemoveSection: (index: number) => void;
   onSave: () => void;
@@ -528,6 +538,10 @@ function SongEditor({
 
   // Pasting is a separate little flow: paste → see how it will be cut → keep
   // it. Nothing touches the song until "Use these verses" is pressed.
+  const [secondOpen, setSecondOpen] = useState(false);
+  const twoLanguages =
+    secondOpen || draft.sections.some((section) => section.second);
+
   const [pasting, setPasting] = useState(false);
   const [pasted, setPasted] = useState("");
   const preview = useMemo(() => splitIntoVerses(pasted), [pasted]);
@@ -542,6 +556,7 @@ function SongEditor({
       sections: preview.map((verse) => ({
         label: verse.label,
         text: verse.text,
+        second: "",
       })),
     });
     setPasted("");
@@ -671,6 +686,15 @@ function SongEditor({
                 placeholder="Words for this section"
                 aria-label={`Words for section ${index + 1}`}
               />
+              {twoLanguages ? (
+                <Textarea
+                  className="mt-2 text-muted-foreground"
+                  value={section.second}
+                  onChange={(e) => onSection(index, { second: e.target.value })}
+                  placeholder="The same words in the second language"
+                  aria-label={`Second language for section ${index + 1}`}
+                />
+              ) : null}
             </li>
           ))}
         </ul>
@@ -691,6 +715,17 @@ function SongEditor({
             <Plus className="size-3.5" />
             Add a section
           </Button>
+          {twoLanguages ? null : (
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={busy}
+              onClick={() => setSecondOpen(true)}
+            >
+              <Languages className="size-3.5" />
+              Add a second language
+            </Button>
+          )}
           <p className="text-xs text-muted-foreground">
             Save the song before showing it on the screen.
           </p>

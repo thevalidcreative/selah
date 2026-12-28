@@ -1,5 +1,5 @@
 import { command } from "./client";
-import type { AppSettings, SetupState } from "../../types";
+import type { AppSettings, SetupState, SharingState } from "../../types";
 
 export function getSettings(): Promise<AppSettings> {
   return command<AppSettings>("get_settings");
@@ -7,6 +7,11 @@ export function getSettings(): Promise<AppSettings> {
 
 export function updateSettings(settings: AppSettings): Promise<AppSettings> {
   return command<AppSettings>("update_settings", { request: { settings } });
+}
+
+/** Where Selah's pages for other devices are, if they are on. */
+export function getSharing(): Promise<SharingState> {
+  return command<SharingState>("get_sharing");
 }
 
 export function getSetupState(): Promise<SetupState> {

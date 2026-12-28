@@ -15,23 +15,6 @@ export function getPresentationState(): Promise<PresentationState> {
   return command<PresentationState>("get_presentation_state");
 }
 
-/** Projects plain text (announcements, custom text, notes). */
-export function projectText(
-  title: string,
-  text: string,
-  display?: number,
-  fullscreen?: boolean,
-): Promise<PresentationState> {
-  return command<PresentationState>("project_text", {
-    request: {
-      title,
-      text,
-      display: display ?? null,
-      fullscreen: fullscreen ?? null,
-    },
-  });
-}
-
 /**
  * Projects an already-resolved passage from the Bible repository.
  *
@@ -58,14 +41,9 @@ export function clearPresentation(): Promise<PresentationState> {
 
 // ------------------------------------------------------------- presentation window
 
-export function openPresentationWindow(
-  display?: number,
-  fullscreen?: boolean,
-): Promise<DisplayInfo> {
-  return command<DisplayInfo>("open_presentation_window", {
-    display: display ?? null,
-    fullscreen: fullscreen ?? null,
-  });
+/** Turns on every screen chosen in Settings. */
+export function openPresentationWindow(): Promise<void> {
+  return command<void>("open_presentation_window");
 }
 
 export function isPresentationOpen(): Promise<boolean> {
@@ -80,14 +58,6 @@ export function closePresentationWindow(): Promise<void> {
 
 export function listDisplays(): Promise<DisplayInfo[]> {
   return command<DisplayInfo[]>("list_displays");
-}
-
-export function setPresentationDisplay(display: number): Promise<DisplayInfo> {
-  return command<DisplayInfo>("set_presentation_display", { display });
-}
-
-export function setFullscreen(fullscreen: boolean): Promise<void> {
-  return command<void>("set_fullscreen", { fullscreen });
 }
 
 // -------------------------------------------------------- saved presentations
@@ -220,9 +190,14 @@ export function setScreenMessage(
   });
 }
 
-/** Sent by the projector when a countdown reaches zero. */
-export function finishCountdown(itemId: string): Promise<void> {
-  return command<void>("finish_countdown", { itemId });
+/** Shows a line to whoever is on the stage; empty words take it away. */
+export function setStageMessage(text: string): Promise<void> {
+  return command<void>("set_stage_message", { text });
+}
+
+/** Gives the speaker this long; without a time the clock goes away. */
+export function setStageTimer(seconds?: number): Promise<void> {
+  return command<void>("set_stage_timer", { seconds: seconds ?? null });
 }
 
 /** Chooses how one plan item looks; no theme follows Settings. */

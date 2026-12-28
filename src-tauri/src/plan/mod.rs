@@ -10,6 +10,7 @@ pub mod search;
 use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 
+use crate::bible::models::Verse;
 use crate::bible::repository::{BibleRepository, SettingsRepository};
 use crate::deck::SlideWords;
 use crate::errors::AppError;
@@ -150,6 +151,7 @@ pub fn song_slides(
                 index as u32 + 1,
                 total,
             )
+            .with_second(section.second.clone())
         })
         .collect();
     if let Some(ContentPayload::Song { credit, .. }) = slides.first_mut().map(|s| &mut s.payload) {
@@ -173,8 +175,34 @@ fn passage_slides(
     Ok(passage
         .verses
         .into_iter()
-        .map(|verse| PresentationItem::scripture(&verse.label(), &label, verse.text))
+        .map(|verse| {
+            let second = second_words(conn, std::slice::from_ref(&verse));
+            PresentationItem::scripture(&verse.label(), &label, verse.text).with_second(second)
+        })
         .collect())
+}
+
+/// The same verses from the second Bible chosen in Settings, if there is one
+/// and it has them.
+pub fn second_words(conn: &Connection, verses: &[Verse]) -> Option<String> {
+    let second = SettingsRepository::new(conn)
+        .get_json::<AppSettings>(SETTINGS_KEY)
+        .ok()??
+        .presentation
+        .second_translation_id?;
+    let repo = BibleRepository::new(conn);
+    let words: Vec<String> = verses
+        .iter()
+        .filter(|verse| verse.translation_id != second)
+        .filter_map(|verse| {
+            let reference = ScriptureReference::new(verse.book_id, verse.chapter as u16);
+            let found = repo
+                .get_verse(&second, &reference, verse.verse as u16)
+                .ok()??;
+            Some(found.text)
+        })
+        .collect();
+    (!words.is_empty()).then(|| words.join(" "))
 }
 
 /// Opens out a whole plan. An item that cannot be shown is reported in place
@@ -247,7 +275,7 @@ fn entry_title(record: &PresentationItemRecord, slides: &[PresentationItem]) -> 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::bible::models::{TranslationInfo, Verse};
+    use crate::bible::models::TranslationInfo;
     use crate::bible::repository::PresentationRepository;
     use crate::songs::{SongInput, SongSectionInput};
 
@@ -281,6 +309,7 @@ mod tests {
         let section = |label: &str, text: &str| SongSectionInput {
             label: Some(label.into()),
             text: text.into(),
+            second: Some(format!("{text} (2)")),
         };
         SongRepository::new(conn)
             .create(&SongInput {
@@ -349,6 +378,63 @@ mod tests {
     }
 
     #[test]
+    fn a_second_language_goes_under_the_first() {
+        let conn = db();
+        let repo = BibleRepository::new(&conn);
+        repo.upsert_translation(&TranslationInfo {
+            id: "two".into(),
+            name: "Another".into(),
+            language: "xx".into(),
+            abbreviation: None,
+            is_default: false,
+        })
+        .unwrap();
+        repo.insert_verse(&Verse {
+            translation_id: "two".into(),
+            book_id: 43,
+            chapter: 3,
+            verse: 16,
+            text: "Other words".into(),
+        })
+        .unwrap();
+        let mut settings = AppSettings::default();
+        settings.presentation.second_translation_id = Some("two".into());
+        SettingsRepository::new(&conn)
+            .set_json(SETTINGS_KEY, &settings)
+            .unwrap();
+
+        let second = |slides: Vec<PresentationItem>| -> Vec<Option<String>> {
+            slides
+                .into_iter()
+                .map(|slide| match slide.payload {
+                    ContentPayload::Scripture { second, .. }
+                    | ContentPayload::Song { second, .. } => second,
+                    other => panic!("no words: {other:?}"),
+                })
+                .collect()
+        };
+        let verses = |translation: &str, end| {
+            let reference = ScriptureReference {
+                book_id: 43,
+                chapter: 3,
+                start_verse: Some(16),
+                end_verse: Some(end),
+            };
+            second(passage_slides(&conn, translation, &reference).unwrap())
+        };
+        // Verse 17 is missing from the second Bible.
+        assert_eq!(verses("web", 17), [Some("Other words".to_string()), None]);
+        // The same Bible twice would be no help.
+        assert_eq!(verses("two", 16), [None]);
+
+        let id = song(&conn);
+        assert_eq!(
+            second(song_slides(&conn, &id, "").unwrap())[0].as_deref(),
+            Some("Amazing grace (2)")
+        );
+    }
+
+    #[test]
     fn a_deleted_song_is_reported_without_hiding_the_rest() {
         let conn = db();
         let repo = PresentationRepository::new(&conn);
@@ -413,6 +499,7 @@ mod tests {
         let section = |text: &str| SongSectionInput {
             label: None,
             text: text.into(),
+            second: None,
         };
         let input = SongInput {
             title: "Amazing Grace".into(),

@@ -10,6 +10,7 @@ export type SettingsPatch = {
   speech?: Partial<AppSettings["speech"]>;
   presentation?: Partial<AppSettings["presentation"]>;
   media?: Partial<AppSettings["media"]>;
+  sharing?: Partial<AppSettings["sharing"]>;
 };
 
 /**
@@ -61,6 +62,7 @@ export function useSettings(): {
         speech: { ...current.speech, ...patch.speech },
         presentation: { ...current.presentation, ...patch.presentation },
         media: { ...current.media, ...patch.media },
+        sharing: { ...current.sharing, ...patch.sharing },
       };
 
       // Optimistic update keeps controls responsive; the Rust side echoes the

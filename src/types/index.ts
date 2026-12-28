@@ -237,6 +237,8 @@ export type ContentPayload =
       reference: string;
       translation: string;
       text: string;
+      /** The same verse from a second Bible, shown underneath. */
+      second?: string;
       /** Operator-supplied heading; wins over the reference on screen. */
       heading?: string;
       /**
@@ -271,6 +273,8 @@ export type ContentPayload =
       title: string;
       label?: string;
       text: string;
+      /** The same words in a second language, shown underneath. */
+      second?: string;
       /** 1-based position of this section within the song. */
       index: number;
       total: number;
@@ -311,6 +315,13 @@ export interface ScreenMessage {
   untilMs?: number | null;
 }
 
+/** What only the people on the stage see. */
+export interface StageNotes {
+  message?: string | null;
+  /** When the speaker's time is up, in milliseconds since 1970. */
+  timerEnds?: number | null;
+}
+
 export interface PresentationState {
   current?: PresentationItem;
   queue: PresentationItem[];
@@ -321,6 +332,7 @@ export interface PresentationState {
   /** When the current item went up, in milliseconds since 1970. */
   shownAt: number;
   message?: ScreenMessage | null;
+  stage: StageNotes;
 }
 
 /**
@@ -460,6 +472,8 @@ export interface SongSection {
   id: string;
   label?: string;
   text: string;
+  /** The same words in a second language. */
+  second?: string | null;
   /** 1-based order within the song. */
   position: number;
 }
@@ -482,6 +496,7 @@ export interface Song {
 export interface SongSectionInput {
   label?: string;
   text: string;
+  second?: string;
 }
 
 export interface SongInput {
@@ -546,6 +561,26 @@ export interface Theme extends Look {
   name: string;
 }
 
+/** What a screen besides the congregation's can show. */
+export type ScreenKind = "congregation" | "stage" | "lowerThirds";
+
+export interface ExtraScreen {
+  display: number;
+  shows: ScreenKind;
+}
+
+/** Who can open Selah's pages in a browser. */
+export type Reach = "off" | "thisComputer" | "network";
+
+/** Where those pages are, once they are on. */
+export interface SharingState {
+  local?: string | null;
+  network?: string | null;
+  code: string;
+  /** Why they could not be turned on. */
+  problem?: string | null;
+}
+
 export interface AppSettings {
   general: {
     appName: string;
@@ -564,11 +599,18 @@ export interface AppSettings {
   };
   /** The look here is the standard one; `themes` are the others. */
   presentation: Look & {
+    /** The congregation's screen; absent picks one that is not the operator's. */
     displayIndex?: number;
+    /** Whether this computer has a screen for the congregation at all. */
+    ownScreen: boolean;
+    /** Other connected screens that are in use. */
+    extraScreens: ExtraScreen[];
     fullscreen: boolean;
     themes: Theme[];
     songThemeId?: string | null;
     scriptureThemeId?: string | null;
+    /** A second Bible whose words are shown under the first. */
+    secondTranslationId?: string | null;
     followLive: boolean;
     /** The operator's own logo and line of text, drawn on every item. */
     branding: BrandingSettings;
@@ -585,6 +627,11 @@ export interface AppSettings {
   media: {
     directory?: string;
     recursive: boolean;
+  };
+  sharing: {
+    reach: Reach;
+    /** Six digits every page asks for; empty makes a new one. */
+    code: string;
   };
 }
 
@@ -621,7 +668,6 @@ export interface PresentationChangedEvent {
 
 export interface PresentationDisplayEvent {
   open: boolean;
-  display?: string;
 }
 
 /** Payload of `media://playback` — what the operator asked the player to do. */

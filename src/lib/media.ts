@@ -9,11 +9,14 @@
 
 import { convertFileSrc } from "@tauri-apps/api/core";
 
+import { inApp, webCode } from "@/lib/env";
 import type { MediaClip, MediaKind } from "@/types";
 
 /** A URL the webview can load for a local media file. */
 export function mediaUrl(path: string): string {
-  return convertFileSrc(path, "asset");
+  return inApp
+    ? convertFileSrc(path, "asset")
+    : `/media?${new URLSearchParams({ code: webCode(), path })}`;
 }
 
 /**

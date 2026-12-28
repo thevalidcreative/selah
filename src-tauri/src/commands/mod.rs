@@ -50,13 +50,10 @@ pub fn all_handlers() -> impl Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool + Send 
         bible::import_sqlite_bible_translation,
         // presentation
         presentation::get_presentation_state,
-        presentation::project_text,
         presentation::project_passage,
         presentation::clear_presentation,
         presentation::open_presentation_window,
         presentation::close_presentation_window,
-        presentation::set_presentation_display,
-        presentation::set_fullscreen,
         presentation::list_displays,
         presentation::list_presentations,
         presentation::get_presentation,
@@ -75,7 +72,8 @@ pub fn all_handlers() -> impl Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool + Send 
         presentation::set_screen_mode,
         presentation::quick_search,
         presentation::set_screen_message,
-        presentation::finish_countdown,
+        presentation::set_stage_message,
+        presentation::set_stage_timer,
         presentation::set_presentation_item_theme,
         presentation::show_next_item,
         presentation::show_previous_item,
@@ -107,6 +105,7 @@ pub fn all_handlers() -> impl Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool + Send 
         // settings
         settings::get_settings,
         settings::update_settings,
+        settings::get_sharing,
         settings::get_setup_state,
         settings::complete_setup,
     ]

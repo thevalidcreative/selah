@@ -282,6 +282,7 @@ mod tests {
                 sections: vec![SongSectionInput {
                     label: None,
                     text: "How sweet the sound\n100% true".into(),
+                    second: None,
                 }],
                 ..Default::default()
             })

@@ -52,7 +52,7 @@ impl<'a> SongRepository<'a> {
         };
 
         let mut stmt = self.conn.prepare(
-            "SELECT id, label, text, position FROM song_sections
+            "SELECT id, label, text, position, second FROM song_sections
              WHERE song_id = ?1 ORDER BY position",
         )?;
         let rows = stmt.query_map([&song.id], |row| {
@@ -61,6 +61,7 @@ impl<'a> SongRepository<'a> {
                 label: row.get(1)?,
                 text: row.get(2)?,
                 position: row.get(3)?,
+                second: row.get(4)?,
             })
         })?;
         let sections = rows.collect::<Result<Vec<_>, _>>()?;
@@ -170,8 +171,8 @@ fn order_json(input: &SongInput) -> String {
 /// Writes the ordered section rows for a song.
 fn insert_sections(conn: &Connection, song_id: &str, input: &SongInput) -> Result<(), AppError> {
     let mut stmt = conn.prepare(
-        "INSERT INTO song_sections (id, song_id, position, label, text)
-         VALUES (?1, ?2, ?3, ?4, ?5)",
+        "INSERT INTO song_sections (id, song_id, position, label, text, second)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
     )?;
     for (index, section) in input.sections.iter().enumerate() {
         stmt.execute(params![
@@ -179,7 +180,8 @@ fn insert_sections(conn: &Connection, song_id: &str, input: &SongInput) -> Resul
             song_id,
             index as i64 + 1,
             section.label,
-            section.text
+            section.text,
+            section.second
         ])?;
     }
     Ok(())
@@ -212,6 +214,7 @@ mod tests {
                 .map(|(label, text)| SongSectionInput {
                     label: Some(label.to_string()),
                     text: text.to_string(),
+                    ..Default::default()
                 })
                 .collect(),
         }

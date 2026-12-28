@@ -8,6 +8,9 @@
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { useEffect, useRef } from "react";
 
+import { inApp } from "@/lib/env";
+import { onFeed } from "@/lib/feed";
+
 import type {
   AppSettings,
   AudioCaptureState,
@@ -57,7 +60,8 @@ export type EventMap = {
 export type EventName = (typeof EVENTS)[keyof typeof EVENTS];
 
 /**
- * React hook: subscribe to a Tauri event for the lifetime of the component.
+ * React hook: subscribe to a Tauri event for the lifetime of the component. In
+ * a browser the same events come over the network.
  * The handler is kept in a ref so it always sees fresh state without
  * re-subscribing on every render.
  */
@@ -69,6 +73,9 @@ export function useTauriEvent<K extends EventName>(
   handlerRef.current = handler;
 
   useEffect(() => {
+    if (!inApp) {
+      return onFeed(event, (payload) => handlerRef.current(payload));
+    }
     let unlisten: UnlistenFn | undefined;
     let disposed = false;
     listen<unknown>(event, (e) => {

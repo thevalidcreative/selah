@@ -7,15 +7,6 @@ use crate::errors::{AppError, CommandResult};
 use crate::models::presentation::PresentationItem;
 use crate::state::AppState;
 
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ProjectTextRequest {
-    pub title: String,
-    pub text: String,
-    pub display: Option<usize>,
-    pub fullscreen: Option<bool>,
-}
-
 #[tauri::command]
 pub fn get_presentation_state(
     state: State<'_, AppState>,
@@ -27,27 +18,6 @@ pub fn get_presentation_state(
 #[tauri::command]
 pub fn is_presentation_open(state: State<'_, AppState>) -> bool {
     state.display.is_open()
-}
-
-/// Projects plain text (announcements, custom text).
-#[tauri::command]
-pub async fn project_text(
-    app: AppHandle,
-    state: State<'_, AppState>,
-    request: ProjectTextRequest,
-) -> CommandResult<crate::models::presentation::PresentationState> {
-    if let Some(display) = request.display {
-        state.display.set_target(display)?;
-    }
-    // An explicit fullscreen choice wins; otherwise the saved setting does.
-    if let Some(fullscreen) = request.fullscreen {
-        if state.display.is_open() {
-            state.display.set_fullscreen(fullscreen)?;
-        }
-    }
-    let item = PresentationItem::plain_text(&request.title, &request.text);
-    state.project(item, &app)?;
-    Ok(state.presentation.state())
 }
 
 /// A passage to project, with optional per-passage text sizes.
@@ -73,13 +43,15 @@ pub async fn project_passage(
     request: ProjectPassageRequest,
 ) -> CommandResult<crate::models::presentation::PresentationState> {
     let passage = request.passage;
+    let second = state.with_conn(|conn| Ok(crate::plan::second_words(conn, &passage.verses)))?;
     let item = PresentationItem::scripture_sized(
         &passage.reference,
         &passage.translation_id,
         passage.text.clone(),
         clamped_size(request.heading_size),
         clamped_size(request.text_size),
-    );
+    )
+    .with_second(second);
     state.project(item, &app)?;
     Ok(state.presentation.state())
 }
@@ -107,55 +79,22 @@ pub fn clear_presentation(
     Ok(state.presentation.state())
 }
 
+/// Turns on every screen chosen in Settings.
 #[tauri::command]
-pub async fn open_presentation_window(
-    app: AppHandle,
-    state: State<'_, AppState>,
-    display: Option<usize>,
-    fullscreen: Option<bool>,
-) -> CommandResult<crate::presentation::DisplayInfo> {
-    // Saved settings decide the screen and the fullscreen state; an explicit
-    // argument from the caller (Settings' "Show the screen" button) wins.
-    let saved = state
-        .settings
-        .lock()
-        .map(|s| s.presentation.clone())
-        .unwrap_or_default();
-    let target = display.or(saved.display_index);
-    if let Some(index) = target {
-        state.display.set_target(index)?;
+pub async fn open_presentation_window(state: State<'_, AppState>) -> CommandResult<()> {
+    let presentation = state.settings()?.presentation;
+    state.display.open(&presentation)?;
+    if !state.display.is_open() {
+        return Err(AppError::Presentation(
+            "no screen is chosen — pick one under Settings, Screen".to_string(),
+        ));
     }
-    let fullscreen = fullscreen.unwrap_or(saved.fullscreen);
-
-    let opened = state.display.open(&app, fullscreen)?;
-
-    // Tell the freshly opened window how projected content should look, so it
-    // does not paint one frame of black-on-white defaults first.
-    state.apply_presentation_settings(&app)?;
-    Ok(opened)
+    Ok(())
 }
 
 #[tauri::command]
 pub fn close_presentation_window(state: State<'_, AppState>) -> CommandResult<()> {
     state.display.close()
-}
-
-#[tauri::command]
-pub fn set_presentation_display(
-    state: State<'_, AppState>,
-    display: usize,
-) -> CommandResult<crate::presentation::DisplayInfo> {
-    state.display.set_target(display)?;
-    let displays = state.display.list_displays()?;
-    displays
-        .into_iter()
-        .find(|d| d.index == display)
-        .ok_or_else(|| AppError::DisplayNotFound(format!("no display with index {display}")))
-}
-
-#[tauri::command]
-pub fn set_fullscreen(state: State<'_, AppState>, fullscreen: bool) -> CommandResult<()> {
-    state.display.set_fullscreen(fullscreen)
 }
 
 #[tauri::command]
@@ -471,14 +410,33 @@ pub async fn set_screen_message(
     Ok(state.presentation.state())
 }
 
-/// Sent by the projector when a countdown reaches zero.
+/// Shows a line to whoever is on the stage, or takes it away when empty.
 #[tauri::command]
-pub async fn finish_countdown(
-    item_id: String,
+pub fn set_stage_message(
+    text: String,
     app: AppHandle,
     state: State<'_, AppState>,
 ) -> CommandResult<()> {
-    state.present(&app, |live| live.finish_countdown(&item_id))?;
+    let text = Some(text.trim().to_string()).filter(|text| !text.is_empty());
+    state
+        .presentation
+        .update(|live| live.stage.message = text)?;
+    state.announce(&app);
+    Ok(())
+}
+
+/// Gives the speaker this long, or takes the clock away.
+#[tauri::command]
+pub fn set_stage_timer(
+    seconds: Option<u32>,
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> CommandResult<()> {
+    let ends = seconds.map(|s| chrono::Utc::now().timestamp_millis() + i64::from(s) * 1000);
+    state
+        .presentation
+        .update(|live| live.stage.timer_ends = ends)?;
+    state.announce(&app);
     Ok(())
 }
 

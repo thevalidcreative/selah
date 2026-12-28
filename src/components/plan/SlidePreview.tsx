@@ -167,6 +167,14 @@ function Content({
           >
             {payload.text}
           </p>
+          {payload.kind !== "text" && payload.second ? (
+            <p
+              className="line-clamp-4 leading-[1.3] whitespace-pre-line opacity-75"
+              style={size(look.fontSize * 0.75)}
+            >
+              {payload.second}
+            </p>
+          ) : null}
         </div>
       );
   }

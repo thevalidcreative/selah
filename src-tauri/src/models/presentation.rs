@@ -129,6 +129,9 @@ pub enum ContentPayload {
         reference: String,
         translation: String,
         text: String,
+        /// The same verse from a second Bible, shown underneath.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        second: Option<String>,
         /// Operator-supplied heading shown above the reference.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         heading: Option<String>,
@@ -182,6 +185,9 @@ pub enum ContentPayload {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         label: Option<String>,
         text: String,
+        /// The same words in a second language, shown underneath.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        second: Option<String>,
         /// 1-based position of this section within the song.
         #[serde(default = "one")]
         index: u32,
@@ -309,6 +315,7 @@ impl PresentationItem {
                 reference: reference.to_string(),
                 translation: translation.to_string(),
                 text,
+                second: None,
                 heading: None,
                 heading_size,
                 text_size,
@@ -388,6 +395,16 @@ impl PresentationItem {
         }
     }
 
+    /// The same slide with its words in a second language underneath.
+    pub fn with_second(mut self, words: Option<String>) -> Self {
+        if let ContentPayload::Scripture { second, .. } | ContentPayload::Song { second, .. } =
+            &mut self.payload
+        {
+            *second = words;
+        }
+        self
+    }
+
     /// One section of a song, ready for the projector.
     ///
     /// Every section becomes its own projectable item so the operator can walk
@@ -413,6 +430,7 @@ impl PresentationItem {
                 title: song_title.to_string(),
                 label,
                 text,
+                second: None,
                 index,
                 total,
                 credit: None,
@@ -450,6 +468,16 @@ pub struct ScreenMessage {
     pub until_ms: Option<i64>,
 }
 
+/// What only the people on the stage see.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct StageNotes {
+    /// A line for whoever is speaking.
+    pub message: Option<String>,
+    /// When their time is up, in milliseconds since 1970.
+    pub timer_ends: Option<i64>,
+}
+
 /// The state of the live presentation engine (what is on the projector).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -472,6 +500,8 @@ pub struct PresentationState {
     pub shown_at: i64,
     #[serde(default)]
     pub message: Option<ScreenMessage>,
+    #[serde(default)]
+    pub stage: StageNotes,
     /// When each countdown was first shown, so going Back to one that is still
     /// running does not start it again.
     #[serde(skip)]

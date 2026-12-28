@@ -85,5 +85,5 @@ export function usePlans(onError: (message: string | null) => void) {
     [plan, run],
   );
 
-  return { plans, plan, loaded, select, run, reorder };
+  return { plans, plan, loaded, select, refresh, run, reorder };
 }

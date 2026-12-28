@@ -71,6 +71,9 @@ sequenceDiagram
 - **Countdowns, Announcements and Messages**: A countdown runs for some minutes or until a time of day. Announcements take turns until Next is pressed. Both are a single plan item timed by the clock, so every window agrees. A message is laid along the bottom of the screen without changing the slide.
 - **Song Details**: Copyright, CCLI number and sung order. The credit line, with the church's licence from Settings → Basics, is printed on the first slide of a song.
 - **Bringing Work In**: Songs from SongSelect (`.txt`, `.usr`), OpenLyrics (OpenLP), OpenSong, ChordPro and plain text. PDF pages become pictures. PowerPoint files are converted by PowerPoint (Windows) or LibreOffice (any system) if the computer has one; otherwise only the words of a `.pptx` come in.
+- **Several Screens**: Besides the congregation's screen, every other connected display can show a copy, the **stage view** (the words large, what comes next, the time, a clock for the speaker and a private message from the operator), or only the words along the bottom over green, for a video mixer.
+- **Phones, Tablets and OBS**: Settings → Screen can turn on pages served by Selah itself, without internet: a **remote control** for a phone, the stage view for a tablet, a copy of the screen for a TV in another room, and see-through **lower thirds** to add to OBS or vMix as a browser source. They are off until turned on, and each needs the six-digit code in its address.
+- **Two Languages**: A second Bible can be shown under every verse, and each part of a song can have its words in a second language.
 - **Projector Look**: Background colour, text size and typeface are set in Settings and applied to the congregation's screen when Save is pressed — an already-open projector window updates immediately. Media always fits the screen whole and is centred, rather than being cropped or zoomed to fill it.
 
 ## Design System
@@ -174,7 +177,7 @@ When you first launch the application, you will be greeted by the setup screen. 
 
 1.  **Select a Microphone**: Choose the input device you want Selah to listen to.
 2.  **Import a Bible Translation**: Navigate to Settings, select Database, and import a translation JSON file.
-3.  **Choose a Display**: Select the monitor where the presentation window will appear.
+3.  **Choose a Display**: Select the monitor the congregation sees.
 4.  **Start Listening**: Go to the Live screen and click the Listen button to activate the audio pipeline.
 
 Detected scripture appears as a suggestion beside the slides. Click **Show** to send it to the presentation window.
@@ -1020,49 +1023,6 @@ When nothing matches, `suggestions` carries references (never text — Selah shi
 
 - 500: Presentation engine error
 
-#### [IPC] project_text
-
-**Description**: Sends plain text to the presentation display.
-
-**Request**:
-
-```json
-{
-  "request": {
-    "title": "Welcome",
-    "text": "Please silence your phones.",
-    "display": 1,
-    "fullscreen": true
-  }
-}
-```
-
-**Response**:
-
-```json
-{
-  "status": "success",
-  "data": {
-    "current": {
-      "id": "item_1",
-      "contentType": "text",
-      "title": "Welcome",
-      "payload": {
-        "kind": "text",
-        "text": "Please silence your phones."
-      }
-    },
-    "queue": [],
-    "history": []
-  }
-}
-```
-
-**Errors**:
-
-- 400: Display not found
-- 500: Presentation error
-
 #### [IPC] project_passage
 
 **Description**: Sends a Bible passage to the presentation display. `headingSize` and `textSize` are optional per-passage overrides in CSS pixels, set from the Bible screen; omit them (or send `null`) to keep the sizes saved in Settings.
@@ -1142,37 +1102,38 @@ When nothing matches, `suggestions` carries references (never text — Selah shi
 
 #### [IPC] open_presentation_window
 
-**Description**: Opens the presentation window on a selected display monitor.
+**Description**: Turns on every screen chosen in Settings: the congregation's, and any extra one (a copy, the stage view, or words over green for a video mixer).
 
-**Request**:
+**Request**: none
 
-```json
-{
-  "display": 1,
-  "fullscreen": true
-}
-```
+**Response**: `null`
+
+**Errors**:
+
+- 500: Presentation error creating a window, or no screen is chosen
+
+---
+
+#### [IPC] get_sharing
+
+**Description**: Where Selah's pages for phones, tablets and video programs are. `local` and `network` are absent while they are off or there is no network.
+
+**Request**: none
 
 **Response**:
 
 ```json
 {
-  "status": "success",
-  "data": {
-    "index": 1,
-    "name": "Display 2",
-    "size": [1920, 1080],
-    "position": [1920, 0],
-    "scaleFactor": 1.0,
-    "isPrimary": false
-  }
+  "local": "http://localhost:7070",
+  "network": "http://192.168.1.20:7070",
+  "code": "123456",
+  "problem": null
 }
 ```
 
-**Errors**:
+**Errors**: none
 
-- 400: Display not found
-- 500: Presentation error opening window
+---
 
 #### [IPC] close_presentation_window
 
@@ -1196,64 +1157,6 @@ When nothing matches, `suggestions` carries references (never text — Selah shi
 **Errors**:
 
 - 500: Presentation error closing window
-
-#### [IPC] set_presentation_display
-
-**Description**: Sets the target display index for the presentation window.
-
-**Request**:
-
-```json
-{
-  "display": 1
-}
-```
-
-**Response**:
-
-```json
-{
-  "status": "success",
-  "data": {
-    "index": 1,
-    "size": [1920, 1080],
-    "position": [1920, 0],
-    "scaleFactor": 1.0,
-    "isPrimary": false
-  }
-}
-```
-
-**Errors**:
-
-- 400: Display not found
-- 500: Presentation error setting target
-
-#### [IPC] set_fullscreen
-
-**Description**: Toggles fullscreen mode for the presentation window.
-
-**Request**:
-
-```json
-{
-  "fullscreen": true
-}
-```
-
-**Response**:
-
-```json
-{
-  "status": "success",
-  "data": null
-}
-```
-
-**Errors**:
-
-- 400: Display not found
-- 500: Presentation error setting fullscreen
 
 #### [IPC] list_displays
 

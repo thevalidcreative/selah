@@ -1,17 +1,14 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import {
-  ChevronLeft,
-  ChevronRight,
-  Monitor,
-  MonitorOff,
-} from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { Monitor, MonitorOff } from "lucide-react";
 import { Link } from "react-router-dom";
 
 import { EmptyHint } from "@/components/PageHeader";
 import ListeningPanel from "@/components/live/ListeningPanel";
 import MessagePanel from "@/components/live/MessagePanel";
+import { OnScreen, ScreenButtons } from "@/components/live/ScreenControls";
 import PlanList from "@/components/plan/PlanList";
 import QuickSearch from "@/components/plan/QuickSearch";
+import SlideGrid from "@/components/plan/SlideGrid";
 import SlidePreview from "@/components/plan/SlidePreview";
 import { Button } from "@/components/ui/button";
 import {
@@ -21,29 +18,11 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { SelahIcon } from "@/components/ui/selah-icon";
+import { useLiveControl } from "@/hooks/useLiveControl";
 import { useLiveKeys } from "@/hooks/useLiveKeys";
 import { usePlans } from "@/hooks/usePlans";
-import { useProjector } from "@/hooks/useProjector";
 import { useSlideLook } from "@/hooks/useSlideLook";
 import { presentationApi } from "@/lib/api";
-import { runLiveAction, type LiveAction } from "@/lib/live";
-import { cn } from "@/lib/utils";
-import type { ScreenMode } from "@/types";
-
-const MODES: {
-  mode: Exclude<ScreenMode, "normal">;
-  label: string;
-  key: string;
-  hint: string;
-}[] = [
-  { mode: "black", label: "Black", key: "B", hint: "A completely black screen" },
-  { mode: "logo", label: "Logo", key: "L", hint: "Your church's logo and name" },
-  { mode: "clear", label: "Clear", key: "C", hint: "Only the background" },
-];
-
-/** Keeps the keyboard on the page, so a clicker still moves the slides. */
-const keepFocus = (event: React.MouseEvent) => event.preventDefault();
 
 /**
  * Running a service from one screen: the plan on the left, its slides in the
@@ -52,30 +31,12 @@ const keepFocus = (event: React.MouseEvent) => event.preventDefault();
 export default function LivePage() {
   const [error, setError] = useState<string | null>(null);
   const { plans, plan, loaded, select, run, reorder } = usePlans(setError);
-  const { live, open } = useProjector();
+  const { live, open, next, act, attempt } = useLiveControl(plan, setError);
   const look = useSlideLook();
   const slides = useRef<HTMLDivElement | null>(null);
 
   const planId = plan?.id;
   const currentId = live.current?.id;
-  const next =
-    live.queue[0] ??
-    (live.planId === planId ? undefined : plan?.entries.find((e) => !e.problem)?.slides[0]);
-
-  /** Does something to the screen, reporting any failure. */
-  const attempt = useCallback(async (action: () => Promise<unknown>) => {
-    try {
-      await action();
-      setError(null);
-    } catch (e: unknown) {
-      setError(e instanceof Error ? e.message : String(e));
-    }
-  }, []);
-
-  const act = useCallback(
-    (action: LiveAction) => void attempt(() => runLiveAction(action, planId)),
-    [attempt, planId],
-  );
   useLiveKeys(act);
 
   // Follow the service as it moves.
@@ -179,40 +140,18 @@ export default function LivePage() {
         </aside>
 
         <div ref={slides} className="min-h-0 space-y-5 overflow-y-auto p-4">
-          {plan?.entries
-            .filter((entry) => entry.slides.length > 0 && !entry.problem)
-            .map((entry) => (
-              <section
-                key={entry.itemId}
-                id={`entry-${entry.itemId}`}
-                className="scroll-mt-3"
-              >
-                <h2 className="mb-1.5 text-sm font-semibold">{entry.title}</h2>
-                <div className="grid grid-cols-[repeat(auto-fill,minmax(10rem,1fr))] gap-2.5">
-                  {entry.slides.map((slide, index) => (
-                    <button
-                      key={slide.id}
-                      type="button"
-                      aria-current={slide.id === currentId}
-                      aria-label={`Show ${entry.title}, slide ${index + 1}`}
-                      onMouseDown={keepFocus}
-                      onClick={() =>
-                        void attempt(() =>
-                          presentationApi.showPlanSlide(plan.id, slide.id),
-                        )
-                      }
-                      className={cn(
-                        "overflow-hidden rounded-lg border-2 border-border outline-none hover:border-muted-foreground/60 focus-visible:ring-2 focus-visible:ring-ring",
-                        slide.id === currentId &&
-                          "border-success hover:border-success",
-                      )}
-                    >
-                      <SlidePreview item={slide} look={look} />
-                    </button>
-                  ))}
-                </div>
-              </section>
-            ))}
+          {plan ? (
+            <SlideGrid
+              plan={plan}
+              currentId={currentId}
+              look={look}
+              onShow={(slideId) =>
+                void attempt(() =>
+                  presentationApi.showPlanSlide(plan.id, slideId),
+                )
+              }
+            />
+          ) : null}
           {loaded && !plan?.entries.length ? (
             <EmptyHint className="py-10 text-center">
               {plan
@@ -237,65 +176,10 @@ export default function LivePage() {
                 {open ? "showing" : "screen is off"}
               </span>
             </p>
-            <div className="relative overflow-hidden rounded-lg border border-border">
-              <SlidePreview
-                look={look}
-                item={live.mode === "logo" ? null : live.current}
-                cleared={live.mode !== "normal"}
-                shownAt={live.shownAt}
-              />
-              {live.mode === "black" ? (
-                <div className="absolute inset-0 grid place-items-center bg-black text-xs text-white/60">
-                  Black
-                </div>
-              ) : live.mode === "logo" ||
-                (live.mode === "normal" && !live.current) ? (
-                <div className="absolute inset-0 grid place-items-center">
-                  <SelahIcon size={36} title="Logo" />
-                </div>
-              ) : null}
-            </div>
+            <OnScreen live={live} look={look} />
           </div>
 
-          <div className="grid grid-cols-3 gap-1.5">
-            {MODES.map(({ mode, label, key, hint }) => (
-              <Button
-                key={mode}
-                variant={live.mode === mode ? "default" : "outline"}
-                size="sm"
-                aria-pressed={live.mode === mode}
-                title={`${hint} (${key}). Press again to bring the slide back.`}
-                onMouseDown={keepFocus}
-                onClick={() => act(mode)}
-              >
-                {label}
-              </Button>
-            ))}
-          </div>
-
-          <div className="grid grid-cols-[auto_1fr] gap-1.5">
-            <Button
-              variant="outline"
-              size="lg"
-              aria-label="Back"
-              title="Back (left arrow or clicker)"
-              disabled={live.history.length === 0}
-              onMouseDown={keepFocus}
-              onClick={() => act("previous")}
-            >
-              <ChevronLeft />
-            </Button>
-            <Button
-              variant="success"
-              size="lg"
-              title="Next (right arrow, space or clicker)"
-              disabled={!next}
-              onMouseDown={keepFocus}
-              onClick={() => act("next")}
-            >
-              Next <ChevronRight />
-            </Button>
-          </div>
+          <ScreenButtons live={live} canGoOn={!!next} onAction={act} />
 
           <div>
             <p className="mb-1 text-xs font-semibold text-muted-foreground">
@@ -314,7 +198,7 @@ export default function LivePage() {
             )}
           </div>
 
-          <MessagePanel message={live.message} attempt={attempt} />
+          <MessagePanel live={live} attempt={attempt} />
           <ListeningPanel onAdd={add} onError={setError} />
         </aside>
       </div>

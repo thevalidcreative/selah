@@ -18,6 +18,7 @@ impl PresentationState {
             plan_slides: Vec::new(),
             shown_at: 0,
             message: None,
+            stage: Default::default(),
             countdown_starts: Default::default(),
         }
     }
@@ -48,6 +49,24 @@ impl PresentationState {
                     self.countdown_starts.insert(item.id.clone(), now);
                 }
             }
+        }
+    }
+
+    /// When the countdown on the screen reaches zero, if it then moves on by
+    /// itself.
+    pub fn moves_on_at(&self) -> Option<i64> {
+        let ContentPayload::Countdown {
+            seconds,
+            until,
+            then_next: true,
+            ..
+        } = &self.current.as_ref()?.payload
+        else {
+            return None;
+        };
+        match until {
+            Some(time) => time_of_day(time, self.shown_at),
+            None => Some(self.shown_at + i64::from(seconds.unwrap_or(0)) * 1000),
         }
     }
 
@@ -203,6 +222,25 @@ impl PresentationState {
     pub fn current(&self) -> Option<&PresentationItem> {
         self.current.as_ref()
     }
+}
+
+/// `HH:MM` on the day of `shown_at`, in milliseconds since 1970. Shown at 23:50
+/// for midnight, that is tomorrow. Mirrors `countdownEnd` in the interface.
+fn time_of_day(time: &str, shown_at: i64) -> Option<i64> {
+    use chrono::TimeZone;
+    let time = chrono::NaiveTime::parse_from_str(time, "%H:%M").ok()?;
+    let shown = chrono::Local.timestamp_millis_opt(shown_at).single()?;
+    let on = |date: chrono::NaiveDate| {
+        chrono::Local
+            .from_local_datetime(&date.and_time(time))
+            .earliest()
+            .map(|end| end.timestamp_millis())
+    };
+    let end = on(shown.date_naive())?;
+    if shown_at - end > 12 * 60 * 60 * 1000 {
+        return on(shown.date_naive().succ_opt()?);
+    }
+    Some(end)
 }
 
 #[cfg(test)]
@@ -397,5 +435,40 @@ mod tests {
         slides[0].theme_id = Some("t".into());
         state.sync_plan("p", slides);
         assert_eq!(state.current().unwrap().theme_id.as_deref(), Some("t"));
+    }
+
+    #[test]
+    fn a_countdown_knows_when_it_moves_on() {
+        let countdown = |until: Option<&str>, then_next| {
+            let mut state = PresentationState::empty();
+            state.current = Some(PresentationItem {
+                payload: ContentPayload::Countdown {
+                    heading: None,
+                    seconds: Some(60),
+                    until: until.map(str::to_string),
+                    then_next,
+                },
+                ..item("c")
+            });
+            state
+        };
+        let mut state = countdown(None, true);
+        state.shown_at = 5_000;
+        assert_eq!(state.moves_on_at(), Some(65_000));
+        assert_eq!(countdown(None, false).moves_on_at(), None);
+
+        use chrono::TimeZone;
+        let at = |day, hour, minute| {
+            chrono::Local
+                .with_ymd_and_hms(2026, 3, day, hour, minute, 0)
+                .unwrap()
+                .timestamp_millis()
+        };
+        let mut state = countdown(Some("00:05"), true);
+        state.shown_at = at(10, 23, 50);
+        assert_eq!(state.moves_on_at(), Some(at(11, 0, 5)));
+        let mut state = countdown(Some("10:30"), true);
+        state.shown_at = at(10, 10, 0);
+        assert_eq!(state.moves_on_at(), Some(at(10, 10, 30)));
     }
 }

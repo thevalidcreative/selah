@@ -67,6 +67,8 @@ export default defineConfig({
       input: {
         main: resolvePath("./index.html"),
         presentation: resolvePath("./presentation.html"),
+        // The stage view, and everything opened in a browser.
+        web: resolvePath("./web.html"),
       },
     },
     target: "es2021",

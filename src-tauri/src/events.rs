@@ -64,7 +64,6 @@ pub struct PresentationChangedEvent {
 #[serde(rename_all = "camelCase")]
 pub struct PresentationDisplayEvent {
     pub open: bool,
-    pub display: Option<String>,
 }
 
 /// What the operator asked the projector's player to do.

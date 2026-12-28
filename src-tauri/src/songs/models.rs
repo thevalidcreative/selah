@@ -17,6 +17,9 @@ pub struct SongSection {
     /// Optional label drawn above the words ("Verse 1", "Chorus").
     pub label: Option<String>,
     pub text: String,
+    /// The same words in a second language.
+    #[serde(default)]
+    pub second: Option<String>,
     /// 1-based order within the song.
     pub position: i64,
 }
@@ -61,12 +64,14 @@ pub struct SongInput {
 }
 
 /// A section supplied by the caller (no id — the store assigns one).
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SongSectionInput {
     #[serde(default)]
     pub label: Option<String>,
     pub text: String,
+    #[serde(default)]
+    pub second: Option<String>,
 }
 
 impl SongInput {
@@ -128,6 +133,7 @@ impl SongInput {
                         .map(|l| l.trim().to_string())
                         .filter(|l| !l.is_empty()),
                     text,
+                    second: trimmed(section.second),
                 })
             })
             .collect::<Vec<_>>();
@@ -199,6 +205,7 @@ mod tests {
         SongSectionInput {
             label: Some(label.to_string()),
             text: text.to_string(),
+            ..Default::default()
         }
     }
 
@@ -215,6 +222,7 @@ mod tests {
                     // Kept, but the whitespace-only label is dropped.
                     label: Some("   ".to_string()),
                     text: "  My chains are gone  ".to_string(),
+                    ..Default::default()
                 },
             ],
             // The chorus is third as typed; the blank second section goes, and

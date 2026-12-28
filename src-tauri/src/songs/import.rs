@@ -107,6 +107,7 @@ impl Builder {
                 self.sections.push(SongSectionInput {
                     label: Some(label),
                     text: text.to_string(),
+                    second: None,
                 });
                 self.order.push(self.sections.len() as u32);
             }

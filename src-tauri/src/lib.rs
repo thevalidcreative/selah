@@ -5,7 +5,7 @@
 //! ```text
 //! Microphone -> CPAL -> AudioBuffer -> VAD -> SpeechRecognizer -> Transcript
 //!     -> deterministic ContentDetector -> ScriptureResolver -> SQLite
-//!     -> PresentationEngine -> second monitor
+//!     -> PresentationEngine -> screens, and browsers on the network
 //! ```
 //!
 //! Tauri commands are thin adapters (see [`commands`]); business logic lives
@@ -25,6 +25,7 @@ pub mod models;
 pub mod plan;
 pub mod presentation;
 pub mod scripture;
+pub mod sharing;
 pub mod songs;
 pub mod speech;
 pub mod state;
@@ -64,13 +65,22 @@ pub fn run() {
             }
 
             let state = AppState::init_with_paths(app.handle(), paths)?;
+            let sharing = state.settings()?.sharing;
             app.manage(state);
+            app.state::<AppState>().sharing.apply(&sharing);
 
             match app.handle().state::<AppState>().display.list_displays() {
                 Ok(displays) => tracing::info!(count = displays.len(), "displays discovered"),
                 Err(e) => tracing::warn!(error = %e, "could not enumerate displays"),
             }
             Ok(())
+        })
+        .on_window_event(|window, event| {
+            // The other windows are of no use without the operator's, and could
+            // not be closed any more.
+            if window.label() == "main" && matches!(event, tauri::WindowEvent::Destroyed) {
+                window.app_handle().exit(0);
+            }
         })
         .invoke_handler(commands::all_handlers())
         .run(tauri::generate_context!())

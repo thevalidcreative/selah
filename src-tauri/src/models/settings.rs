@@ -176,7 +176,15 @@ impl Default for BrandingSettings {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PresentationSettings {
+    /// The congregation's screen. `None` picks one that is not the operator's.
     pub display_index: Option<usize>,
+    /// Whether this computer has a screen for the congregation at all. A church
+    /// that only feeds a stream or a video mixer turns it off.
+    #[serde(default = "yes")]
+    pub own_screen: bool,
+    /// Other connected screens that are in use.
+    #[serde(default)]
+    pub extra_screens: Vec<ExtraScreen>,
     pub fullscreen: bool,
     #[serde(default = "default_background")]
     pub background: String,
@@ -217,6 +225,65 @@ pub struct PresentationSettings {
     pub song_theme_id: Option<String>,
     #[serde(default)]
     pub scripture_theme_id: Option<String>,
+    /// A second Bible whose words are shown under the first.
+    #[serde(default)]
+    pub second_translation_id: Option<String>,
+}
+
+/// Something a screen can show.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ScreenKind {
+    /// The same as the main screen.
+    Congregation,
+    /// Large words, what comes next and the time, for whoever is on the stage.
+    Stage,
+    /// Only the words along the bottom, over green, for a video mixer.
+    LowerThirds,
+}
+
+/// A connected screen besides the congregation's.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ExtraScreen {
+    pub display: usize,
+    pub shows: ScreenKind,
+}
+
+fn yes() -> bool {
+    true
+}
+
+/// Who can open Selah's pages in a browser.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Reach {
+    #[default]
+    Off,
+    /// Programs on this computer, such as OBS.
+    ThisComputer,
+    /// Phones, tablets and computers on the same network as well.
+    Network,
+}
+
+/// Pages for phones, tablets and video programs.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct SharingSettings {
+    pub reach: Reach,
+    /// Six digits every page asks for. Leaving it empty makes a new one.
+    pub code: String,
+}
+
+impl SharingSettings {
+    /// Makes sure sharing is never on without a proper code.
+    pub fn sanitized(mut self) -> Self {
+        let proper = self.code.len() == 6 && self.code.bytes().all(|b| b.is_ascii_digit());
+        if self.reach != Reach::Off && !proper {
+            self.code = format!("{:06}", uuid::Uuid::new_v4().as_u128() % 1_000_000);
+        }
+        self
+    }
 }
 
 /// A named look for the words on the projector.
@@ -263,6 +330,8 @@ impl Default for PresentationSettings {
     fn default() -> Self {
         Self {
             display_index: None,
+            own_screen: true,
+            extra_screens: Vec::new(),
             fullscreen: true,
             background: default_background(),
             font_size: default_font_size(),
@@ -276,6 +345,7 @@ impl Default for PresentationSettings {
             themes: Vec::new(),
             song_theme_id: None,
             scripture_theme_id: None,
+            second_translation_id: None,
         }
     }
 }
@@ -388,6 +458,7 @@ pub struct AppSettings {
     /// Where the media library reads files from (chosen at runtime).
     #[serde(default)]
     pub media: MediaSettings,
+    pub sharing: SharingSettings,
 }
 
 impl Default for AppSettings {
@@ -406,6 +477,7 @@ impl Default for AppSettings {
             speech: SpeechSettings::default(),
             presentation: PresentationSettings::default(),
             media: MediaSettings::default(),
+            sharing: SharingSettings::default(),
         }
     }
 }
@@ -432,6 +504,18 @@ mod tests {
         let json = serde_json::to_string(&s).unwrap();
         let back: AppSettings = serde_json::from_str(&json).unwrap();
         assert_eq!(s, back);
+    }
+
+    #[test]
+    fn sharing_always_has_a_code() {
+        let shared = SharingSettings {
+            reach: Reach::Network,
+            code: "12".into(),
+        }
+        .sanitized();
+        assert_eq!(shared.code.len(), 6);
+        assert_eq!(shared.clone().sanitized(), shared);
+        assert!(SharingSettings::default().sanitized().code.is_empty());
     }
 
     #[test]

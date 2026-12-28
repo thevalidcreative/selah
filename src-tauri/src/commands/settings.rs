@@ -30,8 +30,15 @@ pub struct UpdateSettingsRequest {
     pub settings: AppSettings,
 }
 
+/// Whether Selah's pages can be opened, and where.
 #[tauri::command]
-pub fn update_settings(
+pub fn get_sharing(state: State<'_, AppState>) -> crate::sharing::SharingState {
+    state.sharing.state()
+}
+
+/// Async because it may open and close windows.
+#[tauri::command]
+pub async fn update_settings(
     request: UpdateSettingsRequest,
     app: tauri::AppHandle,
     state: State<'_, AppState>,
@@ -46,6 +53,7 @@ pub fn update_settings(
 
     let next = AppSettings {
         presentation,
+        sharing: request.settings.sharing.clone().sanitized(),
         ..request.settings.clone()
     };
 
@@ -75,10 +83,12 @@ pub fn update_settings(
     }
     state.save_settings()?;
 
-    // Make the save visible: select the screen, follow the fullscreen setting
-    // and tell the projector window about the new background, text size and
-    // typeface.
+    // Make the save visible: change the screens that are on, tell their windows
+    // about the new look, and open or close the pages for other devices.
     state.apply_presentation_settings(&app)?;
+    state.sharing.apply(&next.sharing);
+    // Another second Bible changes the slides that are still to come.
+    state.refresh_live_plan(&app)?;
 
     Ok(next)
 }

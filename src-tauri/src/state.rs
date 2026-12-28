@@ -23,6 +23,8 @@ pub struct AppState {
     pub speech: SpeechManager,
     pub presentation: PresentationEngine,
     pub display: DisplayManager,
+    /// Pages for phones, tablets and video programs.
+    pub sharing: crate::sharing::Sharing,
     pub settings: Mutex<AppSettings>,
     /// What the projector says it is playing, so the Media screen can show
     /// "playing" and offer start/stop without guessing.
@@ -121,6 +123,7 @@ impl AppState {
             speech,
             presentation: PresentationEngine::new(),
             display: DisplayManager::new(app.clone()),
+            sharing: crate::sharing::Sharing::new(app.clone()),
             settings: Mutex::new(settings),
             media_playback: Mutex::new(crate::events::MediaPlaybackState::default()),
             paths,
@@ -150,11 +153,7 @@ impl AppState {
 
     /// Persists the current settings document.
     pub fn save_settings(&self) -> Result<(), AppError> {
-        let settings = self
-            .settings
-            .lock()
-            .map_err(|_| AppError::Internal("settings lock poisoned".to_string()))?
-            .clone();
+        let settings = self.settings()?;
         self.with_conn(|conn| {
             crate::bible::repository::SettingsRepository::new(conn)
                 .set_json(crate::models::settings::SETTINGS_KEY, &settings)
@@ -187,20 +186,11 @@ impl AppState {
         change: impl FnOnce(&mut crate::models::presentation::PresentationState) -> bool,
     ) -> Result<bool, AppError> {
         if !self.display.is_open() {
-            let (screen, fullscreen) = self
-                .settings
-                .lock()
-                .map(|s| (s.presentation.display_index, s.presentation.fullscreen))
-                .unwrap_or((None, true));
-            if let Some(index) = screen.filter(|_| self.display.target().is_none()) {
-                if let Err(err) = self.display.set_target(index) {
-                    tracing::warn!(error = %err, "could not select the saved screen");
-                }
-            }
-            self.display.ensure_open(app, fullscreen)?;
+            let settings = self.settings()?.presentation;
+            self.display.open(&settings)?;
         }
 
-        let before = self.presentation.state().current.map(|item| item.id);
+        let before = self.presentation.state();
         let moved = self.presentation.update(change)?;
         if !moved {
             return Ok(false);
@@ -210,18 +200,31 @@ impl AppState {
         // picture so the Media screen never shows "playing" for a video that is
         // no longer on the screen. The projector window reports the real state
         // as soon as it has loaded the file.
-        let current = self.presentation.state().current.map(|item| item.id);
-        if current != before {
+        let now = self.presentation.state();
+        let current = now.current.as_ref().map(|item| item.id.clone());
+        if current != before.current.map(|item| item.id) {
             if let Ok(mut playback) = self.media_playback.lock() {
                 *playback = crate::events::MediaPlaybackState::for_item(current);
             }
+        }
+        if now.shown_at != before.shown_at {
+            follow_countdown(app, now);
         }
         self.announce(app);
         Ok(true)
     }
 
+    /// A copy of the saved settings.
+    pub fn settings(&self) -> Result<AppSettings, AppError> {
+        self.settings
+            .lock()
+            .map(|settings| settings.clone())
+            .map_err(|_| AppError::Internal("settings lock poisoned".to_string()))
+    }
+
     /// Tells every window what is on the projector now.
     pub fn announce(&self, app: &AppHandle) {
+        self.sharing.changed();
         let state = self.presentation.state();
         let _ = app.emit(
             crate::events::PRESENTATION_CHANGED,
@@ -256,38 +259,58 @@ impl AppState {
     /// Pushes the saved projector settings at the live presentation window.
     ///
     /// Saving Settings has to change what the congregation actually sees —
-    /// background colour, text size, typeface and fullscreen — so this is the
+    /// background colour, text size, typeface and screens — so this is the
     /// step that makes a Save real rather than just a database write:
     ///
-    /// 1. the chosen screen becomes the projection target;
-    /// 2. an already-open projector window follows the fullscreen setting;
-    /// 3. the window is told the new look over `presentation://settings`.
+    /// 1. screens that are on follow the choices made for them;
+    /// 2. the windows are told the new look over `presentation://settings`.
     ///
-    /// A stale display index (for example a projector that was unplugged) is
-    /// logged and skipped; it must never block saving everything else.
+    /// A screen that cannot be changed is logged and skipped; it must never
+    /// block saving everything else.
     pub fn apply_presentation_settings(&self, app: &AppHandle) -> Result<(), AppError> {
-        let presentation = self
-            .settings
-            .lock()
-            .map_err(|_| AppError::Internal("settings lock poisoned".to_string()))?
-            .presentation
-            .clone();
-
-        if let Some(index) = presentation.display_index {
-            if let Err(err) = self.display.set_target(index) {
-                tracing::warn!(error = %err, "could not select the saved screen");
-            }
-        }
+        let presentation = self.settings()?.presentation;
 
         if self.display.is_open() {
-            if let Err(err) = self.display.set_fullscreen(presentation.fullscreen) {
-                tracing::warn!(error = %err, "could not change the projector's fullscreen state");
+            if let Err(err) = self.display.open(&presentation) {
+                tracing::warn!(error = %err, "could not change the screens");
             }
         }
 
+        self.sharing.changed();
         if let Err(err) = app.emit(crate::events::PRESENTATION_SETTINGS, &presentation) {
             tracing::warn!(error = %err, "could not tell the projector about the new settings");
         }
         Ok(())
     }
+}
+
+/// Moves on when the countdown on the screen runs out. One that already had
+/// when it was shown stays, so Back does not bounce straight forward again.
+fn follow_countdown(app: &AppHandle, shown: crate::models::presentation::PresentationState) {
+    use crate::models::presentation::ScreenMode;
+    let now = || chrono::Utc::now().timestamp_millis();
+    let Some(end) = shown.moves_on_at().filter(|end| *end > now()) else {
+        return;
+    };
+    let Some(id) = shown.current.map(|item| item.id) else {
+        return;
+    };
+    let app = app.clone();
+    std::thread::spawn(move || loop {
+        // Short sleeps, so a computer that dozed off still gets it right.
+        std::thread::sleep(std::time::Duration::from_millis(
+            (end - now()).clamp(20, 500) as u64,
+        ));
+        let state = app.state::<AppState>();
+        let live = state.presentation.state();
+        if live.shown_at != shown.shown_at || !live.current.is_some_and(|item| item.id == id) {
+            return;
+        }
+        if now() >= end && live.mode == ScreenMode::Normal {
+            if let Err(err) = state.present(&app, |live| live.finish_countdown(&id)) {
+                tracing::warn!(error = %err, "could not move on from the countdown");
+            }
+            return;
+        }
+    });
 }

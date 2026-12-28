@@ -585,6 +585,12 @@
     line-height: 1.35;
   }
 
+  /* The second language is smaller, so everyone finds their own at a glance. */
+  .pres-content__text--second {
+    font-size: calc(var(--pres-size, 64px) * 0.75 * var(--pres-fit, 1));
+    opacity: 0.75;
+  }
+
   .pres-content__counter {
     @apply font-medium tracking-[0.3em];
     font-size: calc(var(--pres-size, 64px) * 0.35 * var(--pres-fit, 1));
