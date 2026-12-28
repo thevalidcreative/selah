@@ -98,7 +98,8 @@ jobs:
           NAME="onnxruntime-${{ matrix.ort }}-${ORT_VERSION}"
           curl -sSfL --retry 3 -o "ort.${{ matrix.ext }}" \
             "https://github.com/microsoft/onnxruntime/releases/download/v${ORT_VERSION}/${NAME}.${{ matrix.ext }}"
-          if [ "${{ matrix.ext }}" = zip ]; then unzip -q ort.zip; else tar -xzf ort.tgz; fi
+          # Windows runners have no unzip; the system bsdtar reads zip files.
+          if [ "${{ matrix.ext }}" = zip ]; then /c/Windows/System32/tar.exe -xf ort.zip; else tar -xzf ort.tgz; fi
           cp -L "${NAME}/lib/${{ matrix.lib }}" src-tauri/resources/
           node -p '"ORT_DYLIB_PATH=" + require("path").resolve("src-tauri/resources/${{ matrix.lib }}")' >> "$GITHUB_ENV"
 
