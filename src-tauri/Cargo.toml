@@ -60,6 +60,8 @@ roxmltree = "0.20"
 base64 = "0.22"
 # Pages for phones, tablets and video programs (see `sharing`).
 tiny_http = { version = "0.12", default-features = false }
+# MIDI pedals and pads (see `midi`).
+midir = "0.11"
 
 [features]
 default = ["moonshine"]

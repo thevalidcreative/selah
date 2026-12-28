@@ -21,6 +21,7 @@ pub mod errors;
 pub mod events;
 pub mod logging;
 pub mod media;
+pub mod midi;
 pub mod models;
 pub mod plan;
 pub mod presentation;
@@ -66,9 +67,11 @@ pub fn run() {
             }
 
             let state = AppState::init_with_paths(app.handle(), paths)?;
-            let sharing = state.settings()?.sharing;
+            let settings = state.settings()?;
             app.manage(state);
-            app.state::<AppState>().sharing.apply(&sharing);
+            let state = app.state::<AppState>();
+            state.sharing.apply(&settings.sharing);
+            state.midi.apply(&settings.midi);
 
             match app.handle().state::<AppState>().display.list_displays() {
                 Ok(displays) => tracing::info!(count = displays.len(), "displays discovered"),

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Monitor, MonitorOff } from "lucide-react";
+import { LogOut, Monitor, MonitorOff } from "lucide-react";
 import { Link } from "react-router-dom";
 
 import { EmptyHint } from "@/components/PageHeader";
@@ -11,6 +11,7 @@ import QuickSearch from "@/components/plan/QuickSearch";
 import SlideGrid from "@/components/plan/SlideGrid";
 import SlidePreview from "@/components/plan/SlidePreview";
 import { Button } from "@/components/ui/button";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import {
   Select,
   SelectContent,
@@ -28,7 +29,12 @@ import { presentationApi } from "@/lib/api";
  * Running a service from one screen: the plan on the left, its slides in the
  * middle, and what the congregation sees on the right.
  */
-export default function LivePage() {
+export default function LivePage({
+  onLeaveVolunteerMode,
+}: {
+  /** Present in volunteer mode: the service can be run but not changed. */
+  onLeaveVolunteerMode?: () => void;
+}) {
   const [error, setError] = useState<string | null>(null);
   const { plans, plan, loaded, select, run, reorder } = usePlans(setError);
   const { live, open, next, act, attempt } = useLiveControl(plan, setError);
@@ -46,12 +52,15 @@ export default function LivePage() {
       ?.scrollIntoView({ block: "nearest", behavior: "smooth" });
   }, [currentId]);
 
-  const add = planId
-    ? (type: string, payload: string) =>
-        void run(() =>
-          presentationApi.addPresentationItem(planId, type, payload),
-        )
-    : undefined;
+  const [leaving, setLeaving] = useState(false);
+  const volunteer = !!onLeaveVolunteerMode;
+  const add =
+    planId && !volunteer
+      ? (type: string, payload: string) =>
+          void run(() =>
+            presentationApi.addPresentationItem(planId, type, payload),
+          )
+      : undefined;
 
   return (
     <div className="flex h-full flex-col">
@@ -84,6 +93,20 @@ export default function LivePage() {
           {open ? <MonitorOff /> : <Monitor />}
           {open ? "Turn screen off" : "Turn screen on"}
         </Button>
+        {volunteer ? (
+          <Button size="sm" variant="ghost" onClick={() => setLeaving(true)}>
+            <LogOut /> Leave volunteer mode
+          </Button>
+        ) : null}
+        {leaving ? (
+          <ConfirmDialog
+            title="Leave volunteer mode?"
+            description="Plans, songs and settings can be changed again."
+            action="Leave"
+            onConfirm={() => onLeaveVolunteerMode?.()}
+            onClose={() => setLeaving(false)}
+          />
+        ) : null}
       </header>
 
       {error ? (
@@ -125,14 +148,17 @@ export default function LivePage() {
                     .getElementById(`entry-${entry.itemId}`)
                     ?.scrollIntoView({ block: "start", behavior: "smooth" })
                 }
-                onReorder={reorder}
-                onRemove={(entry) =>
-                  void run(() =>
-                    presentationApi.removePresentationItem(
-                      plan.id,
-                      entry.itemId,
-                    ),
-                  )
+                onReorder={volunteer ? undefined : reorder}
+                onRemove={
+                  volunteer
+                    ? undefined
+                    : (entry) =>
+                        void run(() =>
+                          presentationApi.removePresentationItem(
+                            plan.id,
+                            entry.itemId,
+                          ),
+                        )
                 }
               />
             ) : null}
@@ -155,9 +181,11 @@ export default function LivePage() {
           {loaded && !plan?.entries.length ? (
             <EmptyHint className="py-10 text-center">
               {plan
-                ? "This service is empty. Use the search box above to add to it."
-                : "No service planned yet. You can still show anything from the search box, or "}
-              {plan ? null : (
+                ? "This service is empty. Use the search box above to find something to show."
+                : volunteer
+                  ? "No service planned yet. You can still show anything from the search box."
+                  : "No service planned yet. You can still show anything from the search box, or "}
+              {plan || volunteer ? null : (
                 <Link to="/plan" className="text-primary underline">
                   make a plan
                 </Link>
@@ -170,9 +198,7 @@ export default function LivePage() {
           <div>
             <p className="mb-1 flex items-center justify-between text-xs font-semibold">
               On screen
-              <span
-                className={open ? "text-success" : "text-muted-foreground"}
-              >
+              <span className={open ? "text-success" : "text-muted-foreground"}>
                 {open ? "showing" : "screen is off"}
               </span>
             </p>

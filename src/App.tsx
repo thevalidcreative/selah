@@ -22,7 +22,7 @@ import SongsPage from "@/pages/SongsPage";
  */
 export default function App() {
   const { checking, needsSetup, refresh } = useSetupGate();
-  const { settings } = useSettings();
+  const { settings, save } = useSettings();
 
   // Apply the persisted theme once settings arrive. Selah is dark-first, so
   // anything other than an explicit "light" stays on the dark palette.
@@ -57,6 +57,14 @@ export default function App() {
           <Routes>
             <Route path="*" element={<SetupPage onDone={refresh} />} />
           </Routes>
+        ) : settings?.general.volunteerMode ? (
+          <main className="min-w-0 flex-1">
+            <LivePage
+              onLeaveVolunteerMode={() =>
+                void save({ general: { volunteerMode: false } })
+              }
+            />
+          </main>
         ) : (
           <>
             <Sidebar />

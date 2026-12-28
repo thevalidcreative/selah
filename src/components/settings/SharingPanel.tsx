@@ -20,6 +20,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { settingsApi } from "@/lib/api";
+import { LIVE_ACTIONS } from "@/lib/live";
 import type { AppSettings, Reach, SharingState } from "@/types";
 
 const PAGES = [
@@ -53,14 +54,6 @@ const PAGES = [
     hint: "What is being said, while Selah is listening on the Live page.",
     device: true,
   },
-];
-
-const BUTTONS = [
-  { action: "next", title: "Next" },
-  { action: "previous", title: "Back" },
-  { action: "black", title: "Black screen" },
-  { action: "logo", title: "Logo" },
-  { action: "clear", title: "Clear" },
 ];
 
 /** Selah's pages for phones, tablets and video programs. */
@@ -174,12 +167,12 @@ export default function SharingPanel({
                 can open an address work as well.
               </p>
               <ul className="mt-2 space-y-2">
-                {BUTTONS.map(({ action, title }) => (
+                {LIVE_ACTIONS.map(({ action, label }) => (
                   <li
                     key={action}
                     className="flex items-center justify-between gap-3 text-sm"
                   >
-                    {title}
+                    {label}
                     <CopyButton
                       text={`${state.local}/do/${action}?code=${state.code}`}
                     />

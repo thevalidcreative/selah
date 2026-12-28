@@ -107,6 +107,7 @@ pub fn all_handlers() -> impl Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool + Send 
         settings::get_settings,
         settings::update_settings,
         settings::get_sharing,
+        settings::open_midi,
         settings::get_setup_state,
         settings::complete_setup,
     ]

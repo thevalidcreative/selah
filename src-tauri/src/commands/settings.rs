@@ -36,6 +36,12 @@ pub fn get_sharing(state: State<'_, AppState>) -> crate::sharing::SharingState {
     state.sharing.state()
 }
 
+/// Starts hearing MIDI devices before the choice is saved, to teach buttons.
+#[tauri::command]
+pub fn open_midi(state: State<'_, AppState>) {
+    state.midi.open();
+}
+
 /// Async because it may open and close windows.
 #[tauri::command]
 pub async fn update_settings(
@@ -87,6 +93,7 @@ pub async fn update_settings(
     // about the new look, and open or close the pages for other devices.
     state.apply_presentation_settings(&app)?;
     state.sharing.apply(&next.sharing);
+    state.midi.apply(&next.midi);
     // Another second Bible changes the slides that are still to come.
     state.refresh_live_plan(&app)?;
 

@@ -590,10 +590,17 @@ export interface AppSettings {
     theme: string;
     /** The church's CCLI licence, printed with songs that have a number. */
     ccliLicence?: string;
+    /** Only the Live page, for a new volunteer. */
+    volunteerMode?: boolean;
   };
   audio: {
     inputDeviceId?: string;
     sampleRate: number;
+  };
+  midi: {
+    on: boolean;
+    /** The button taught for each live action. */
+    buttons: Record<string, string>;
   };
   speech: {
     /** The operator's own voice model, instead of the one Selah brings. */

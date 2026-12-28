@@ -4,6 +4,15 @@ import type { PresentationState, ScreenMode } from "@/types";
 /** What a key or clicker button can ask for during a service. */
 export type LiveAction = "next" | "previous" | "black" | "logo" | "clear";
 
+/** The actions a button box or a pedal can have, in the order they are used. */
+export const LIVE_ACTIONS: readonly { action: LiveAction; label: string }[] = [
+  { action: "next", label: "Next" },
+  { action: "previous", label: "Back" },
+  { action: "black", label: "Black" },
+  { action: "logo", label: "Logo" },
+  { action: "clear", label: "Clear" },
+];
+
 /**
  * Keys during a service.
  *

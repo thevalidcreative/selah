@@ -14,6 +14,9 @@ pub struct GeneralSettings {
     /// The church's CCLI licence, printed with songs that have a CCLI number.
     #[serde(default)]
     pub ccli_licence: Option<String>,
+    /// Only the Live page, so a new volunteer cannot change anything else.
+    #[serde(default)]
+    pub volunteer_mode: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -300,6 +303,15 @@ impl SharingSettings {
     }
 }
 
+/// MIDI pedals and pads.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct MidiSettings {
+    pub on: bool,
+    /// The button taught for each live action, such as `next`.
+    pub buttons: std::collections::BTreeMap<String, String>,
+}
+
 /// A named look for the words on the projector.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -473,6 +485,7 @@ pub struct AppSettings {
     #[serde(default)]
     pub media: MediaSettings,
     pub sharing: SharingSettings,
+    pub midi: MidiSettings,
 }
 
 impl Default for AppSettings {
@@ -483,6 +496,7 @@ impl Default for AppSettings {
                 default_translation_id: None,
                 theme: "dark".to_string(),
                 ccli_licence: None,
+                volunteer_mode: false,
             },
             audio: AudioSettings {
                 input_device_id: None,
@@ -492,6 +506,7 @@ impl Default for AppSettings {
             presentation: PresentationSettings::default(),
             media: MediaSettings::default(),
             sharing: SharingSettings::default(),
+            midi: MidiSettings::default(),
         }
     }
 }

@@ -59,8 +59,9 @@ export default function PlanList({
   /** The item on the screen, or being edited. */
   activeId?: string;
   onOpen: (entry: PlanEntry) => void;
-  onReorder: (entries: PlanEntry[]) => void;
-  onRemove: (entry: PlanEntry) => void;
+  /** Absent when the plan may not be changed here. */
+  onReorder?: (entries: PlanEntry[]) => void;
+  onRemove?: (entry: PlanEntry) => void;
   onEdit?: (entry: PlanEntry) => void;
 }) {
   const list = useRef<HTMLUListElement | null>(null);
@@ -105,47 +106,53 @@ export default function PlanList({
                   : "shadow-[0_-2px_0_0_var(--brand)]"),
             )}
           >
+            {onReorder ? (
+              <button
+                type="button"
+                aria-label={`Move ${entry.title}`}
+                title="Drag to move"
+                className="cursor-grab touch-none rounded p-1.5 text-muted-foreground/60 outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring active:cursor-grabbing"
+                onPointerDown={(event) => {
+                  event.currentTarget.setPointerCapture(event.pointerId);
+                  setDrag({ from: index, to: index });
+                }}
+                onPointerMove={(event) => {
+                  if (drag) {
+                    setDrag({ from: drag.from, to: rowAt(event.clientY) });
+                  }
+                }}
+                onPointerUp={() => {
+                  if (drag && drag.from !== drag.to) {
+                    onReorder(moveItem(entries, drag.from, drag.to));
+                  }
+                  setDrag(null);
+                }}
+                onPointerCancel={() => setDrag(null)}
+                onKeyDown={(event) => {
+                  const step =
+                    event.key === "ArrowUp"
+                      ? -1
+                      : event.key === "ArrowDown"
+                        ? 1
+                        : 0;
+                  const to = index + step;
+                  if (step === 0) {
+                    return;
+                  }
+                  // Not a slide change: the arrows move this row.
+                  event.preventDefault();
+                  event.stopPropagation();
+                  if (to >= 0 && to < entries.length) {
+                    onReorder(moveItem(entries, index, to));
+                  }
+                }}
+              >
+                <GripVertical className="size-3.5" />
+              </button>
+            ) : null}
             <button
               type="button"
-              aria-label={`Move ${entry.title}`}
-              title="Drag to move"
-              className="cursor-grab touch-none rounded p-1.5 text-muted-foreground/60 outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring active:cursor-grabbing"
-              onPointerDown={(event) => {
-                event.currentTarget.setPointerCapture(event.pointerId);
-                setDrag({ from: index, to: index });
-              }}
-              onPointerMove={(event) => {
-                if (drag) {
-                  setDrag({ from: drag.from, to: rowAt(event.clientY) });
-                }
-              }}
-              onPointerUp={() => {
-                if (drag && drag.from !== drag.to) {
-                  onReorder(moveItem(entries, drag.from, drag.to));
-                }
-                setDrag(null);
-              }}
-              onPointerCancel={() => setDrag(null)}
-              onKeyDown={(event) => {
-                const step =
-                  event.key === "ArrowUp" ? -1 : event.key === "ArrowDown" ? 1 : 0;
-                const to = index + step;
-                if (step === 0) {
-                  return;
-                }
-                // Not a slide change: the arrows move this row.
-                event.preventDefault();
-                event.stopPropagation();
-                if (to >= 0 && to < entries.length) {
-                  onReorder(moveItem(entries, index, to));
-                }
-              }}
-            >
-              <GripVertical className="size-3.5" />
-            </button>
-            <button
-              type="button"
-              className="flex min-w-0 flex-1 items-center gap-2 py-1.5 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              className="flex min-w-0 flex-1 items-center gap-2 py-1.5 pl-1 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"
               onMouseDown={(event) => event.preventDefault()}
               onClick={() => onOpen(entry)}
             >
@@ -168,16 +175,21 @@ export default function PlanList({
               ) : null}
             </button>
             {onEdit && editable(entry) ? (
-              <RowButton label={`Edit ${entry.title}`} onClick={() => onEdit(entry)}>
+              <RowButton
+                label={`Edit ${entry.title}`}
+                onClick={() => onEdit(entry)}
+              >
                 <Pencil className="size-3.5" />
               </RowButton>
             ) : null}
-            <RowButton
-              label={`Remove ${entry.title}`}
-              onClick={() => onRemove(entry)}
-            >
-              <X className="size-3.5" />
-            </RowButton>
+            {onRemove ? (
+              <RowButton
+                label={`Remove ${entry.title}`}
+                onClick={() => onRemove(entry)}
+              >
+                <X className="size-3.5" />
+              </RowButton>
+            ) : null}
           </li>
         );
       })}

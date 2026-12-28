@@ -20,6 +20,7 @@ import PageHeader, {
 import SlidePreview from "@/components/plan/SlidePreview";
 import SecondBible from "@/components/settings/SecondBible";
 import ScreenChoices from "@/components/settings/ScreenChoices";
+import MidiPanel from "@/components/settings/MidiPanel";
 import SharingPanel from "@/components/settings/SharingPanel";
 import LookFields from "@/components/settings/LookFields";
 import ThemesPanel from "@/components/settings/ThemesPanel";
@@ -97,6 +98,7 @@ export default function SettingsPage() {
             presentation: { ...current.presentation, ...patch.presentation },
             media: { ...current.media, ...patch.media },
             sharing: { ...current.sharing, ...patch.sharing },
+            midi: { ...current.midi, ...patch.midi },
           }
         : current,
     );
@@ -174,7 +176,11 @@ export default function SettingsPage() {
           <SpeechSection settings={draft} update={update} />
         </TabsContent>
         <TabsContent value="presentation">
-          <PresentationSection settings={draft} update={update} saved={!dirty} />
+          <PresentationSection
+            settings={draft}
+            update={update}
+            saved={!dirty}
+          />
         </TabsContent>
         <TabsContent value="media">
           <MediaSection settings={draft} update={update} />
@@ -363,6 +369,16 @@ function GeneralSection({
             Shown in small print on the first slide of songs that have a CCLI
             song number.
           </p>
+        </div>
+
+        <div className="sm:col-span-2">
+          <Choice
+            id="volunteer-mode"
+            title="Volunteer mode"
+            hint="Only the Live page. The service can be run, but plans, songs and settings cannot be changed until someone presses Leave volunteer mode."
+            checked={settings.general.volunteerMode ?? false}
+            onChange={(volunteerMode) => update({ general: { volunteerMode } })}
+          />
         </div>
       </div>
     </Panel>
@@ -1054,6 +1070,8 @@ function PresentationSection({
         saved={saved}
         onChange={(patch) => update({ sharing: patch })}
       />
+
+      <MidiPanel midi={settings.midi} onChange={(midi) => update({ midi })} />
     </>
   );
 }
@@ -1335,7 +1353,9 @@ function BackupSection() {
             variant="outline"
             disabled={busy}
             onClick={() =>
-              void attempt(async () => setChosen(await backupApi.chooseBackup()))
+              void attempt(async () =>
+                setChosen(await backupApi.chooseBackup()),
+              )
             }
           >
             <RotateCcw className="size-4" /> Restore a backup

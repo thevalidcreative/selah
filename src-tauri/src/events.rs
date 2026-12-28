@@ -12,6 +12,8 @@ pub const AUDIO_STOPPED: &str = "audio://stopped";
 
 pub const SPEECH_STARTED: &str = "speech://started";
 pub const SPEECH_STOPPED: &str = "speech://stopped";
+/// A button on a MIDI device was pressed; the payload names it.
+pub const MIDI_HEARD: &str = "midi://heard";
 pub const SPEECH_LEVEL: &str = "speech://level";
 pub const SPEECH_TRANSCRIPT: &str = "speech://transcript";
 pub const SPEECH_ERROR: &str = "speech://error";

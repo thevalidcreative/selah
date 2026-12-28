@@ -11,7 +11,11 @@ export type SettingsPatch = {
   presentation?: Partial<AppSettings["presentation"]>;
   media?: Partial<AppSettings["media"]>;
   sharing?: Partial<AppSettings["sharing"]>;
+  midi?: Partial<AppSettings["midi"]>;
 };
+
+/** Tells every other part of the window that uses the settings about a save. */
+const SAVED = "selah:settings-saved";
 
 /**
  * Loads persisted settings and exposes a shallow-merging save helper.
@@ -49,6 +53,13 @@ export function useSettings(): {
     reload();
   }, [reload]);
 
+  useEffect(() => {
+    const onSaved = (event: Event) =>
+      setSettings((event as CustomEvent<AppSettings>).detail);
+    window.addEventListener(SAVED, onSaved);
+    return () => window.removeEventListener(SAVED, onSaved);
+  }, []);
+
   const save = useCallback(
     async (patch: SettingsPatch): Promise<boolean> => {
       const current =
@@ -63,6 +74,7 @@ export function useSettings(): {
         presentation: { ...current.presentation, ...patch.presentation },
         media: { ...current.media, ...patch.media },
         sharing: { ...current.sharing, ...patch.sharing },
+        midi: { ...current.midi, ...patch.midi },
       };
 
       // Optimistic update keeps controls responsive; the Rust side echoes the
@@ -71,6 +83,7 @@ export function useSettings(): {
       try {
         const saved = await settingsApi.updateSettings(next);
         setSettings(saved);
+        window.dispatchEvent(new CustomEvent(SAVED, { detail: saved }));
         setError(null);
         return true;
       } catch (e: unknown) {

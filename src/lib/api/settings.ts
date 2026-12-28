@@ -14,6 +14,11 @@ export function getSharing(): Promise<SharingState> {
   return command<SharingState>("get_sharing");
 }
 
+/** Starts hearing MIDI devices before the choice is saved. */
+export function openMidi(): Promise<void> {
+  return command<void>("open_midi");
+}
+
 export function getSetupState(): Promise<SetupState> {
   return command<SetupState>("get_setup_state");
 }

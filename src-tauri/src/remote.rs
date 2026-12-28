@@ -34,8 +34,8 @@ impl LiveAction {
     /// "Next slide, please." A preacher who says "in the next verse we see"
     /// is not giving one.
     pub fn spoken(text: &str) -> Option<Self> {
-        let last = text.split(['.', '!', '?']).map(str::trim);
-        let last = last.filter(|sentence| !sentence.is_empty()).last()?;
+        let mut last = text.rsplit(['.', '!', '?']).map(str::trim);
+        let last = last.find(|sentence| !sentence.is_empty())?;
         let words: Vec<String> = last
             .to_lowercase()
             .split(|c: char| !c.is_alphanumeric())
