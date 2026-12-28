@@ -123,7 +123,13 @@ pub fn import_sqlite_translation(
     path: &std::path::Path,
     info: &TranslationInfo,
 ) -> Result<SqliteImportOutcome, AppError> {
-    let path_str = path.to_string_lossy().to_string();
+    // Escape what a URI treats as syntax. Installed Windows builds always need
+    // this: their resource paths start with `\\?\`.
+    let path_str = path
+        .to_string_lossy()
+        .replace('%', "%25")
+        .replace('?', "%3F")
+        .replace('#', "%23");
 
     // `mode=ro` keeps the operator's file untouched; the URI form also stops
     // SQLite creating a journal beside it.
@@ -327,6 +333,21 @@ mod tests {
             .unwrap()
             .expect("translation should exist");
         assert!(registered.is_default);
+
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    /// Canonical Windows paths start with `\\?\`, as does the resource folder of
+    /// an installed app, so this covers the bundled Bibles there too.
+    #[test]
+    fn imports_from_a_path_with_uri_special_characters() {
+        let dir = scratch("100% #1 %20");
+        write_source(&dir, "web.sqlite", &[(1, 1, 1, "In the beginning")]);
+        let source = dir.join("web.sqlite").canonicalize().unwrap();
+
+        let conn = memory_db();
+        let outcome = import_sqlite_translation(&conn, &source, &translation("web", true)).unwrap();
+        assert_eq!(outcome.verses_imported, 1);
 
         std::fs::remove_dir_all(&dir).ok();
     }
