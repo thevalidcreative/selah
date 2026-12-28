@@ -1,0 +1,165 @@
+/* Selah's own typeface and colours, the same as in the app. */
+@font-face {
+  font-family: "Creato Display";
+  src: url("/fonts/CreatoDisplay-Regular.woff") format("woff");
+  font-weight: 400;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Creato Display";
+  src: url("/fonts/CreatoDisplay-Medium.woff") format("woff");
+  font-weight: 500 600;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Creato Display";
+  src: url("/fonts/CreatoDisplay-Bold.woff") format("woff");
+  font-weight: 700 800;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Creato Display";
+  src: url("/fonts/CreatoDisplay-Black.woff") format("woff");
+  font-weight: 900;
+  font-display: swap;
+}
+
+:root {
+  --vp-font-family-base: "Creato Display", system-ui, sans-serif;
+  --vp-font-family-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+
+  /* Logo gold is too pale on white, so the light look uses a deeper one. */
+  --vp-c-brand-1: #7d5c14;
+  --vp-c-brand-2: #6a4d0f;
+  --vp-c-brand-3: #7d5c14;
+  --vp-c-brand-soft: rgb(201 162 75 / 16%);
+  --vp-c-text-1: #141b2e;
+  --vp-c-text-2: #47506a;
+  --vp-c-text-3: #636b82;
+  --vp-c-bg: #ffffff;
+  --vp-c-bg-alt: #f5f6f9;
+  --vp-c-bg-elv: #ffffff;
+  --vp-c-divider: #e0e3eb;
+  --vp-c-gutter: #e0e3eb;
+  --vp-c-tip-soft: rgb(201 162 75 / 13%);
+  --vp-c-tip-1: #7d5c14;
+  --vp-layout-max-width: 1440px;
+}
+
+.dark {
+  --vp-c-brand-1: #dcb866;
+  --vp-c-brand-2: #e8cb87;
+  --vp-c-brand-3: #c9a24b;
+  --vp-c-brand-soft: rgb(201 162 75 / 14%);
+  --vp-c-text-1: #eef0f6;
+  --vp-c-text-2: #b0b7c9;
+  --vp-c-text-3: #8b94ab;
+  --vp-c-bg: #0a0e19;
+  --vp-c-bg-alt: #080b14;
+  --vp-c-bg-elv: #111728;
+  --vp-c-bg-soft: #131a2c;
+  --vp-c-divider: #222a3f;
+  --vp-c-gutter: #1a2134;
+  --vp-c-border: #323b54;
+  --vp-c-tip-1: #dcb866;
+  --vp-c-tip-soft: rgb(201 162 75 / 10%);
+}
+
+:focus-visible {
+  outline: 2px solid var(--vp-c-brand-1);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+.VPNavBarTitle .title {
+  font-weight: 700;
+  letter-spacing: 0.01em;
+}
+
+/* Articles */
+.vp-doc h1 {
+  font-size: 2.25rem;
+  line-height: 1.15;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  text-wrap: balance;
+}
+.vp-doc h2 {
+  margin-top: 2.75rem;
+  padding-top: 0;
+  border-top: 0;
+  font-size: 1.5rem;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+.vp-doc h3 {
+  margin-top: 1.9rem;
+  font-weight: 700;
+  letter-spacing: 0;
+}
+.vp-doc h1 + p {
+  color: var(--vp-c-text-2);
+  font-size: 1.125rem;
+  line-height: 1.65;
+}
+.vp-doc li + li {
+  margin-top: 0.45rem;
+}
+.vp-doc th {
+  text-align: left;
+}
+.vp-doc table {
+  display: table;
+  width: 100%;
+}
+.vp-doc td:first-child {
+  min-width: 8.5rem;
+}
+.vp-doc kbd {
+  padding: 0.1em 0.45em;
+  border: 1px solid var(--vp-c-divider);
+  border-bottom-width: 2px;
+  border-radius: 5px;
+  background: var(--vp-c-bg-soft);
+  font-family: inherit;
+  font-size: 0.86em;
+  white-space: nowrap;
+}
+.vp-doc .shot {
+  display: block;
+  width: fit-content;
+  margin: 1.25rem 0;
+}
+.vp-doc .shot::after {
+  display: none !important;
+}
+.vp-doc .shot img {
+  border: 1px solid var(--vp-c-divider);
+  border-radius: 8px;
+}
+.vp-doc .shot-small img {
+  width: auto;
+  max-height: 460px;
+  max-width: 100%;
+}
+
+@media (max-width: 640px) {
+  .vp-doc h1 {
+    font-size: 1.85rem;
+  }
+  .vp-doc table {
+    display: block;
+    overflow-x: auto;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    transition: none !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+.vp-doc strong {
+  font-weight: 700;
+}

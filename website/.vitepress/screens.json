@@ -1,0 +1,130 @@
+{
+  "/screens/bible-add.webp": [
+    1800,
+    1108
+  ],
+  "/screens/bible-search.webp": [
+    1800,
+    1108
+  ],
+  "/screens/bible.webp": [
+    1800,
+    1108
+  ],
+  "/screens/home.webp": [
+    1800,
+    1108
+  ],
+  "/screens/live-controls.webp": [
+    500,
+    640
+  ],
+  "/screens/live-listening.webp": [
+    500,
+    560
+  ],
+  "/screens/live-search.webp": [
+    1800,
+    1108
+  ],
+  "/screens/live.webp": [
+    1800,
+    1108
+  ],
+  "/screens/lower.webp": [
+    1600,
+    900
+  ],
+  "/screens/media-trim.webp": [
+    1580,
+    1460
+  ],
+  "/screens/media.webp": [
+    1800,
+    1108
+  ],
+  "/screens/phone-remote.webp": [
+    1170,
+    2400
+  ],
+  "/screens/plan-announcements.webp": [
+    1190,
+    860
+  ],
+  "/screens/plan-countdown.webp": [
+    1060,
+    800
+  ],
+  "/screens/plan-words.webp": [
+    1060,
+    790
+  ],
+  "/screens/plan.webp": [
+    1800,
+    1108
+  ],
+  "/screens/screen-song.webp": [
+    1800,
+    1126
+  ],
+  "/screens/screen-verse.webp": [
+    1800,
+    1126
+  ],
+  "/screens/set-backup.webp": [
+    1800,
+    704
+  ],
+  "/screens/set-basics.webp": [
+    1800,
+    1108
+  ],
+  "/screens/set-bible.webp": [
+    1800,
+    866
+  ],
+  "/screens/set-listening.webp": [
+    1800,
+    704
+  ],
+  "/screens/set-media.webp": [
+    1800,
+    1108
+  ],
+  "/screens/set-microphone.webp": [
+    1800,
+    704
+  ],
+  "/screens/set-midi.webp": [
+    1800,
+    1108
+  ],
+  "/screens/set-screen.webp": [
+    1800,
+    1108
+  ],
+  "/screens/set-share.webp": [
+    1800,
+    1108
+  ],
+  "/screens/set-themes.webp": [
+    1800,
+    1108
+  ],
+  "/screens/setup.webp": [
+    1440,
+    1574
+  ],
+  "/screens/songs-order.webp": [
+    1800,
+    1108
+  ],
+  "/screens/songs.webp": [
+    1800,
+    1108
+  ],
+  "/screens/stage.webp": [
+    1800,
+    1126
+  ]
+}

@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://selah.thevalidcreative.com/sitemap.xml
