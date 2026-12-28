@@ -98,17 +98,12 @@ impl AppState {
             }
         }
 
-        // A branding logo has to be readable by the projector window too, and
-        // it lives outside the media folder. Re-grant it on every start so
-        // branding survives a restart without re-picking the file.
-        if let Some(logo) = settings.presentation.branding.logo.clone() {
-            let path = std::path::PathBuf::from(&logo);
-            match crate::media::grant_file(app, &path) {
-                Ok(()) => tracing::info!(logo = %logo, "branding logo opened"),
-                Err(err) => tracing::warn!(
-                    error = %err,
-                    "branding logo could not be opened; it can be chosen again in Settings"
-                ),
+        // The logo and backgrounds have to be readable by the projector window
+        // too, and they can live outside the media folder. Grant them on every
+        // start so they survive a restart without being chosen again.
+        for file in settings.presentation.files() {
+            if let Err(err) = crate::media::grant_file(app, std::path::Path::new(file)) {
+                tracing::warn!(error = %err, "a file used by the screen could not be opened");
             }
         }
 
@@ -284,6 +279,8 @@ impl AppState {
                 item: state.current,
                 mode: state.mode,
                 projected: self.display.is_open(),
+                shown_at: state.shown_at,
+                message: state.message,
             },
         );
     }
@@ -338,10 +335,7 @@ impl AppState {
             }
         }
 
-        if let Err(err) = app.emit(
-            crate::events::PRESENTATION_SETTINGS,
-            crate::events::PresentationSettingsEvent::from(&presentation),
-        ) {
+        if let Err(err) = app.emit(crate::events::PRESENTATION_SETTINGS, &presentation) {
             tracing::warn!(error = %err, "could not tell the projector about the new settings");
         }
         Ok(())

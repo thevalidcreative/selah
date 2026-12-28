@@ -9,13 +9,13 @@ import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { useEffect, useRef } from "react";
 
 import type {
+  AppSettings,
   AudioCaptureState,
   DetectionEvent,
   MediaPlaybackCommand,
   MediaPlaybackState,
   PresentationChangedEvent,
   PresentationDisplayEvent,
-  PresentationSettingsEvent,
   Transcript,
   VadSegmentEvent,
 } from "../types";
@@ -45,7 +45,7 @@ export type EventMap = {
   [EVENTS.speechTranscript]: Transcript;
   [EVENTS.contentDetected]: DetectionEvent;
   [EVENTS.presentationChanged]: PresentationChangedEvent;
-  [EVENTS.presentationSettings]: PresentationSettingsEvent;
+  [EVENTS.presentationSettings]: AppSettings["presentation"];
   [EVENTS.presentationDisplayOpened]: PresentationDisplayEvent;
   [EVENTS.presentationDisplayClosed]: PresentationDisplayEvent;
   [EVENTS.mediaPlayback]: MediaPlaybackCommand;

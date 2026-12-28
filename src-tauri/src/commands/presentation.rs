@@ -256,12 +256,24 @@ pub struct AddItemRequest {
     pub payload: String,
 }
 
+/// Refuses content that could not be shown, so it is not discovered missing in
+/// the middle of a service.
+fn check_payload(payload: &str) -> Result<(), AppError> {
+    if serde_json::from_str::<crate::plan::PlanReference>(payload).is_ok() {
+        return Ok(());
+    }
+    serde_json::from_str::<crate::models::presentation::ContentPayload>(payload)
+        .map_err(|e| AppError::InvalidConfiguration(format!("this item could not be read: {e}")))?
+        .check()
+}
+
 #[tauri::command]
 pub fn add_presentation_item(
     request: AddItemRequest,
     app: AppHandle,
     state: State<'_, AppState>,
 ) -> CommandResult<()> {
+    check_payload(&request.payload)?;
     state.with_conn(|conn| {
         crate::bible::repository::PresentationRepository::new(conn).add_item(
             &request.presentation_id,
@@ -271,6 +283,7 @@ pub fn add_presentation_item(
                 type_name: request.r#type.clone(),
                 position: 0, // ignored; repository appends at the end
                 payload: request.payload.clone(),
+                theme_id: None,
             },
         )
     })?;
@@ -291,27 +304,14 @@ pub struct UpdateItemRequest {
 /// Replaces the content of an item already saved in a presentation.
 ///
 /// This is what makes the Edit button possible: the row keeps its place in the
-/// list, only its content changes. The payload is validated by reading it back
-/// as a [`ContentPayload`] before it is stored, so a broken edit cannot be
-/// saved and only discovered when it fails to appear on screen.
+/// list, only its content changes.
 #[tauri::command]
 pub fn update_presentation_item(
     request: UpdateItemRequest,
     app: AppHandle,
     state: State<'_, AppState>,
 ) -> CommandResult<()> {
-    let payload: crate::models::presentation::ContentPayload =
-        serde_json::from_str(&request.payload).map_err(|e| {
-            AppError::InvalidConfiguration(format!("this edit could not be read back: {e}"))
-        })?;
-
-    if let crate::models::presentation::ContentPayload::Text { ref text, .. } = payload {
-        if text.trim().is_empty() {
-            return Err(AppError::InvalidConfiguration(
-                "an item with no words cannot be saved".to_string(),
-            ));
-        }
-    }
+    check_payload(&request.payload)?;
 
     state.with_conn(|conn| {
         crate::bible::repository::PresentationRepository::new(conn).update_item(
@@ -367,7 +367,7 @@ fn load_plan(state: &AppState, id: &str) -> Result<Plan, AppError> {
 /// Lets both windows read the media files among `slides`.
 fn open_media(app: &AppHandle, slides: &[PresentationItem]) {
     for slide in slides {
-        if let crate::models::presentation::ContentPayload::Media { path, .. } = &slide.payload {
+        for path in slide.payload.media_paths() {
             if let Err(err) = crate::media::grant_file(app, std::path::Path::new(path)) {
                 tracing::warn!(error = %err, "a media file in the plan could not be opened");
             }
@@ -423,6 +423,7 @@ pub async fn show_payload(
         type_name: r#type,
         position: 0,
         payload,
+        theme_id: None,
     };
     let slides = state.with_conn(|conn| crate::plan::expand(conn, &record))?;
     open_media(&app, &slides);
@@ -442,6 +443,62 @@ pub async fn set_screen_mode(
         true
     })?;
     Ok(state.presentation.state())
+}
+
+/// Lays a line over the screen, or takes it away when `text` is empty.
+#[tauri::command]
+pub async fn set_screen_message(
+    text: String,
+    seconds: Option<u32>,
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> CommandResult<crate::models::presentation::PresentationState> {
+    let text = text.trim().to_string();
+    if text.is_empty() {
+        // Taking a message away is no reason to turn the screen on.
+        state.presentation.update(|live| live.message = None)?;
+        state.announce(&app);
+    } else {
+        let message = crate::models::presentation::ScreenMessage {
+            text,
+            until_ms: seconds.map(|s| chrono::Utc::now().timestamp_millis() + i64::from(s) * 1000),
+        };
+        state.present(&app, |live| {
+            live.message = Some(message);
+            true
+        })?;
+    }
+    Ok(state.presentation.state())
+}
+
+/// Sent by the projector when a countdown reaches zero.
+#[tauri::command]
+pub async fn finish_countdown(
+    item_id: String,
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> CommandResult<()> {
+    state.present(&app, |live| live.finish_countdown(&item_id))?;
+    Ok(())
+}
+
+/// Chooses how one item of a plan looks; no theme follows Settings.
+#[tauri::command]
+pub fn set_presentation_item_theme(
+    presentation_id: String,
+    item_id: String,
+    theme_id: Option<String>,
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> CommandResult<()> {
+    state.with_conn(|conn| {
+        crate::bible::repository::PresentationRepository::new(conn).set_item_theme(
+            &presentation_id,
+            &item_id,
+            theme_id.as_deref(),
+        )
+    })?;
+    state.refresh_live_plan(&app)
 }
 
 /// Finds songs, Bible passages and media from one box.

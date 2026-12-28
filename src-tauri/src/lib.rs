@@ -16,6 +16,7 @@ pub mod backup;
 pub mod bible;
 pub mod commands;
 pub mod db;
+pub mod deck;
 pub mod errors;
 pub mod events;
 pub mod logging;

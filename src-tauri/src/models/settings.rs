@@ -28,6 +28,9 @@ pub struct GeneralSettings {
     pub app_name: String,
     pub default_translation_id: Option<String>,
     pub theme: String,
+    /// The church's CCLI licence, printed with songs that have a CCLI number.
+    #[serde(default)]
+    pub ccli_licence: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -236,7 +239,47 @@ pub struct PresentationSettings {
     /// a straight cut.
     #[serde(default = "default_fade_ms")]
     pub fade_ms: u32,
+    /// A picture or video behind the words, instead of the plain colour.
+    #[serde(default)]
+    pub background_file: Option<String>,
+    /// How much `background_file` is darkened, in percent, to keep words clear.
+    #[serde(default = "default_dim")]
+    pub dim: u32,
+    /// Other looks to choose from. The fields above are the standard one.
+    #[serde(default)]
+    pub themes: Vec<Theme>,
+    /// Themes used for songs and for Bible passages. `None` is the standard look.
+    #[serde(default)]
+    pub song_theme_id: Option<String>,
+    #[serde(default)]
+    pub scripture_theme_id: Option<String>,
 }
+
+/// A named look for the words on the projector.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Theme {
+    pub id: String,
+    pub name: String,
+    #[serde(default = "default_background")]
+    pub background: String,
+    #[serde(default)]
+    pub background_file: Option<String>,
+    #[serde(default = "default_dim")]
+    pub dim: u32,
+    #[serde(default = "default_font_size")]
+    pub font_size: u32,
+    #[serde(default = "default_font_family")]
+    pub font_family: String,
+}
+
+/// Dark enough for white words over most photographs.
+fn default_dim() -> u32 {
+    40
+}
+
+/// Darker than this and the picture is not worth having.
+const MAX_DIM: u32 = 90;
 
 /// A short fade: soft, but never behind the singing.
 fn default_fade_ms() -> u32 {
@@ -264,6 +307,11 @@ impl Default for PresentationSettings {
             branding: BrandingSettings::default(),
             repeat_videos: default_repeat_videos(),
             fade_ms: default_fade_ms(),
+            background_file: None,
+            dim: default_dim(),
+            themes: Vec::new(),
+            song_theme_id: None,
+            scripture_theme_id: None,
         }
     }
 }
@@ -282,6 +330,15 @@ pub struct MediaSettings {
 }
 
 impl PresentationSettings {
+    /// Every file the projector window has to be able to read for its look.
+    pub fn files(&self) -> impl Iterator<Item = &str> {
+        self.themes
+            .iter()
+            .map(|theme| &theme.background_file)
+            .chain([&self.background_file, &self.branding.logo])
+            .filter_map(|file| file.as_deref())
+    }
+
     /// Repairs values that would break the projector window.
     ///
     /// Settings are a free-form JSON document, so a hand-edited or partially
@@ -310,6 +367,27 @@ impl PresentationSettings {
             fixed.font_family = Self::default().font_family;
             changed = true;
         }
+
+        fixed.dim = fixed.dim.min(MAX_DIM);
+        for theme in &mut fixed.themes {
+            theme.name = theme.name.trim().to_string();
+            if theme.name.is_empty() {
+                theme.name = "Untitled".to_string();
+            }
+            if !is_valid_hex_color(&theme.background) {
+                theme.background = default_background();
+            }
+            theme.font_size = theme.font_size.clamp(MIN_FONT_SIZE, MAX_FONT_SIZE);
+            theme.dim = theme.dim.min(MAX_DIM);
+            if theme.font_family.trim().is_empty() {
+                theme.font_family = default_font_family();
+            }
+        }
+        // A deleted theme must not stay chosen.
+        let known = |id: &String| self.themes.iter().any(|theme| &theme.id == id);
+        fixed.song_theme_id = fixed.song_theme_id.filter(known);
+        fixed.scripture_theme_id = fixed.scripture_theme_id.filter(known);
+        changed |= fixed != *self;
 
         let (branding, branding_changed) = self.branding.sanitized();
         if branding_changed {
@@ -355,6 +433,7 @@ impl Default for AppSettings {
                 app_name: "Selah".to_string(),
                 default_translation_id: None,
                 theme: "dark".to_string(),
+                ccli_licence: None,
             },
             audio: AudioSettings {
                 input_device_id: None,
@@ -430,12 +509,15 @@ mod tests {
             // `repeatVideos` key at all; `serde` fills the default in.
             repeat_videos: crate::models::settings::default_repeat_videos(),
             fade_ms: 60_000,
+            song_theme_id: Some("deleted".to_string()),
+            ..PresentationSettings::default()
         };
         let (fixed, changed) = broken.sanitized();
         assert!(changed);
         assert_eq!(fixed.background, "#000000");
         assert_eq!(fixed.font_size, 64);
         assert_eq!(fixed.fade_ms, MAX_FADE_MS);
+        assert_eq!(fixed.song_theme_id, None);
         assert_eq!(fixed.font_family, "Creato Display");
         // Fields that were already valid are left alone.
         assert!(!fixed.fullscreen);

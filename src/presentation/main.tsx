@@ -23,133 +23,136 @@ import { listen } from "@tauri-apps/api/event";
 
 import { SelahIcon } from "@/components/ui/selah-icon";
 import { useLiveKeys } from "@/hooks/useLiveKeys";
+import { useMessage } from "@/hooks/useMessage";
+import { useNow } from "@/hooks/useNow";
 import { usePlayableUrl } from "@/hooks/usePlayableUrl";
 import { mediaApi, presentationApi, settingsApi } from "@/lib/api";
 import { EVENTS, useTauriEvent } from "@/lib/events";
-import { isLightColor, resolveFontFamily } from "@/lib/fonts";
 import { runLiveAction } from "@/lib/live";
+import {
+  hasVideo,
+  lookFor,
+  lookVariables,
+  STANDARD_LOOK,
+  type ScreenSettings,
+} from "@/lib/look";
 import { clipEndAction, mediaKindFromPath, mediaUrl } from "@/lib/media";
+import { countdownEnd, formatLeft, loopIndex } from "@/lib/timing";
 import type {
-  AppSettings,
   BrandingSettings,
   ContentPayload,
+  Look,
   MediaClip,
   MediaPlaybackCommand,
   PresentationItem,
-  ScreenMode,
+  PresentationState,
+  ScreenMessage,
 } from "@/types";
 
 import "../index.css";
 
-/**
- * The parts of the saved settings that change how projected content looks.
- */
-type ProjectorSettings = Pick<
-  AppSettings["presentation"],
-  | "background"
-  | "fontSize"
-  | "fontFamily"
-  | "branding"
-  | "repeatVideos"
-  | "fadeMs"
->;
-
-const FALLBACK_SETTINGS: ProjectorSettings = {
-  background: "#000000",
-  fontSize: 64,
-  fontFamily: "Creato Display",
+const FALLBACK_SETTINGS: ScreenSettings = {
+  ...STANDARD_LOOK,
+  fullscreen: true,
+  followLive: true,
   branding: { position: "bottom", sizePercent: 30 },
   repeatVideos: true,
   fadeMs: 250,
+  themes: [],
 };
 
-/**
- * Writes the projector settings onto the document as CSS variables.
- *
- * The text colour is derived from the background: a pale background gets dark
- * words, so the "Background colour" setting stays usable whatever is chosen.
- */
-function applyProjectorSettings(settings: ProjectorSettings) {
-  const light = isLightColor(settings.background);
+/** Writes the standard look onto the document as CSS variables. */
+function applyProjectorSettings(settings: ScreenSettings) {
   const root = document.documentElement;
-  const branding = settings.branding ?? FALLBACK_SETTINGS.branding;
-
-  root.style.setProperty("--pres-bg", settings.background);
-  root.style.setProperty("--pres-fg", light ? "#141B2E" : "#FFFFFF");
-  root.style.setProperty(
-    "--pres-fg-muted",
-    light ? "rgba(20, 27, 46, 0.55)" : "rgba(255, 255, 255, 0.5)",
-  );
-  root.style.setProperty(
-    "--pres-font",
-    `"${resolveFontFamily(settings.fontFamily)}"`,
-  );
-  root.style.setProperty("--pres-size", `${settings.fontSize}px`);
+  for (const [name, value] of Object.entries(lookVariables(settings))) {
+    root.style.setProperty(name, String(value));
+  }
   root.style.setProperty("--pres-fade", `${settings.fadeMs}ms`);
 
   // Branding is sized relative to the projected words, so a church with a big
   // screen and a church with a small one both get a sensible overlay.
   const percent =
-    branding.sizePercent || FALLBACK_SETTINGS.branding.sizePercent;
+    settings.branding?.sizePercent || FALLBACK_SETTINGS.branding.sizePercent;
   root.style.setProperty(
     "--pres-brand-size",
-    `calc(var(--pres-size, 64px) * ${percent / 100})`,
+    `${(settings.fontSize * percent) / 100}px`,
   );
-
-  // The accent used by announcements. It has to be legible on both a dark and a
-  // pale background, so it darkens when the background is light.
-  root.style.setProperty("--pres-accent", light ? "#8A6A16" : "#E0B64A");
 
   // Paint the webview itself too, so nothing flashes between items.
   document.body.style.background = settings.background;
 }
 
-/** A projected item and whether it is on its way out. */
-interface Layer {
-  item: PresentationItem;
+/** Something on the screen and whether it is on its way out. */
+interface Layer<T> {
+  id: string;
+  value: T;
   leaving: boolean;
 }
 
 /**
+ * Keeps the thing being replaced around until the new one has faded in.
+ *
+ * A value with the same id updates in place instead of fading.
+ */
+function useLayers<T>(
+  id: string | undefined,
+  value: T,
+  fadeMs: number,
+): Layer<T>[] {
+  const [layers, setLayers] = useState<Layer<T>[]>([]);
+  const latest = useRef(value);
+  latest.current = value;
+
+  useLayoutEffect(() => {
+    setLayers((current) => {
+      if (id === undefined) {
+        return [];
+      }
+      const next = { id, value: latest.current, leaving: false };
+      const top = current[current.length - 1];
+      if (!top || top.id === id) {
+        return [...current.slice(0, -1), next];
+      }
+      return [{ ...top, leaving: true }, next];
+    });
+    const timer = window.setTimeout(
+      () => setLayers((current) => current.slice(-1)),
+      fadeMs + 50,
+    );
+    return () => window.clearTimeout(timer);
+  }, [id, fadeMs]);
+
+  // The newest layer always draws the latest value.
+  return layers.map((layer) =>
+    !layer.leaving && layer.id === id ? { ...layer, value } : layer,
+  );
+}
+
+/** What the projector was last told to show. */
+type Shown = Pick<
+  PresentationState,
+  "current" | "mode" | "shownAt" | "message"
+>;
+
+/**
  * Everything the congregation sees.
  *
- * The next item fades in on top of the one before it, which is dropped once it
- * is covered. Black, Logo and Clear are covers over the item rather than
- * replacements for it, so the operator can come straight back to it.
+ * From the back: the background of the current look, the item, the church's
+ * name, a message. Black and Logo cover the item rather than replacing it, so
+ * the operator can come straight back to it.
  */
 function PresentationScreen() {
-  const [layers, setLayers] = useState<Layer[]>([]);
-  const [mode, setMode] = useState<ScreenMode>("normal");
-  const [settings, setSettings] =
-    useState<ProjectorSettings>(FALLBACK_SETTINGS);
+  const [shown, setShown] = useState<Shown>({ mode: "normal", shownAt: 0 });
+  const [settings, setSettings] = useState<ScreenSettings>(FALLBACK_SETTINGS);
 
-  const show = useCallback(
-    (next: { item?: PresentationItem | null; mode: ScreenMode }) => {
-      setMode(next.mode);
-      const item = next.item;
-      setLayers((current) => {
-        if (!item) {
-          return [];
-        }
-        const top = current[current.length - 1];
-        if (top?.item.id === item.id) {
-          return [...current.slice(0, -1), { item, leaving: false }];
-        }
-        return [
-          ...(top ? [{ ...top, leaving: true }] : []),
-          { item, leaving: false },
-        ];
-      });
-    },
-    [],
-  );
-
-  const applySettings = useCallback((next: ProjectorSettings) => {
+  const applySettings = useCallback((next: ScreenSettings) => {
     applyProjectorSettings(next);
     setSettings(next);
   }, []);
 
-  useTauriEvent(EVENTS.presentationChanged, show);
+  useTauriEvent(EVENTS.presentationChanged, ({ item, ...rest }) =>
+    setShown({ ...rest, current: item ?? undefined }),
+  );
   useTauriEvent(EVENTS.presentationSettings, applySettings);
 
   // The events above cover changes made while this window is up. The window is
@@ -157,26 +160,13 @@ function PresentationScreen() {
   useEffect(() => {
     presentationApi
       .getPresentationState()
-      .then((state) => show({ item: state.current, mode: state.mode }))
+      .then(setShown)
       .catch(() => undefined);
     settingsApi
       .getSettings()
       .then((saved) => applySettings(saved.presentation))
       .catch(() => applySettings(FALLBACK_SETTINGS));
-  }, [applySettings, show]);
-
-  // Drop the covered layer once the fade over it has finished.
-  const fading = layers.length > 1;
-  useEffect(() => {
-    if (!fading) {
-      return undefined;
-    }
-    const timer = window.setTimeout(
-      () => setLayers((current) => current.slice(-1)),
-      settings.fadeMs + 50,
-    );
-    return () => window.clearTimeout(timer);
-  }, [fading, layers, settings.fadeMs]);
+  }, [applySettings]);
 
   // This window can hold the keyboard after it opens, so a clicker has to work
   // here as well as on the operator's screen.
@@ -186,28 +176,125 @@ function PresentationScreen() {
     }, []),
   );
 
+  const { current, mode } = shown;
   const branding = settings.branding ?? FALLBACK_SETTINGS.branding;
-  const showLogo = mode === "logo" || (mode === "normal" && layers.length === 0);
+  const look = lookFor(current, settings);
 
   return (
     <div className="pres-stage">
-      {layers.map(({ item, leaving }) => (
-        <div key={item.id} className="pres-layer">
-          <ProjectedItem
-            item={item}
-            settings={settings}
-            hidden={leaving || mode !== "normal"}
-          />
-        </div>
-      ))}
-      <div className="pres-cover pres-cover--clear" data-on={mode === "clear"} />
-      <BrandingOverlay branding={branding} />
-      <div className="pres-cover pres-cover--logo" data-on={showLogo}>
+      <Backdrop look={look} fadeMs={settings.fadeMs} />
+      <div className="pres-items" data-hidden={mode === "clear"}>
+        <Items
+          item={current}
+          settings={settings}
+          shownAt={shown.shownAt}
+          hidden={mode !== "normal"}
+        />
+      </div>
+      <div style={lookVariables(look)}>
+        <BrandingOverlay branding={branding} />
+      </div>
+      <div
+        className="pres-cover pres-cover--logo"
+        data-on={mode === "logo" || (mode === "normal" && !current)}
+      >
         <LogoSlate branding={branding} />
       </div>
+      <MessageBar message={shown.message} />
       <div className="pres-cover pres-cover--black" data-on={mode === "black"} />
     </div>
   );
+}
+
+/**
+ * What lies behind the words.
+ *
+ * It is separate from them, so a moving background carries on from verse to
+ * verse and only changes when the look does.
+ */
+function Backdrop({ look, fadeMs }: { look: Look; fadeMs: number }) {
+  const { background, backgroundFile, dim } = look;
+  const id = [background, backgroundFile ?? "", dim].join("|");
+  return useLayers(id, look, fadeMs).map(({ id: key, value }) => (
+    <div
+      key={key}
+      className="pres-layer"
+      style={{ background: value.background }}
+    >
+      {value.backgroundFile ? (
+        <>
+          <BackdropFile path={value.backgroundFile} moving={hasVideo(value)} />
+          <div
+            className="pres-backdrop__dim"
+            style={{ opacity: value.dim / 100 }}
+          />
+        </>
+      ) : null}
+    </div>
+  ));
+}
+
+function BackdropFile({ path, moving }: { path: string; moving: boolean }) {
+  const { src, onError } = usePlayableUrl(path);
+  return moving ? (
+    <video
+      className="pres-backdrop"
+      src={src}
+      onError={onError}
+      autoPlay
+      muted
+      loop
+      playsInline
+    />
+  ) : (
+    <img className="pres-backdrop" src={mediaUrl(path)} alt="" />
+  );
+}
+
+/** The current item, with the one before it fading away underneath. */
+function Items({
+  item,
+  settings,
+  shownAt,
+  hidden,
+}: {
+  item?: PresentationItem;
+  settings: ScreenSettings;
+  shownAt: number;
+  /** Covered up: media must hold still and stay quiet. */
+  hidden: boolean;
+}) {
+  const layers = useLayers(item?.id, item, settings.fadeMs);
+  // Media fills the screen, so what it covers can stay put until it is hidden.
+  // Words are see-through, so whatever is behind them has to fade out.
+  const covers = item?.payload.kind === "media";
+  return layers.map(({ id, value, leaving }) =>
+    value ? (
+      <div
+        key={id}
+        className="pres-layer"
+        data-leaving={leaving && !covers}
+        style={lookVariables(lookFor(value, settings))}
+      >
+        <ProjectedItem
+          item={value}
+          settings={settings}
+          shownAt={shownAt}
+          hidden={hidden || leaving}
+        />
+      </div>
+    ) : null,
+  );
+}
+
+/** A line over the bottom of the screen, such as a call to a parent. */
+function MessageBar({ message }: { message?: ScreenMessage | null }) {
+  const active = useMessage(message);
+  return active ? (
+    <div className="pres-message" role="status">
+      {active.text}
+    </div>
+  ) : null;
 }
 
 /** The church's own logo and name, or Selah's mark when none is set. */
@@ -255,15 +342,18 @@ function BrandingOverlay({ branding }: { branding: BrandingSettings }) {
 function ProjectedItem({
   item,
   settings,
+  shownAt,
   hidden,
 }: {
   item: PresentationItem;
-  settings: ProjectorSettings;
+  settings: ScreenSettings;
+  shownAt: number;
   /** Covered up or on its way out: media must hold still and stay quiet. */
   hidden: boolean;
 }) {
   // Words are measured again whenever anything that changes their size does.
-  const fitKey = `${settings.fontSize}/${settings.fontFamily}`;
+  const look = lookFor(item, settings);
+  const fitKey = `${look.fontSize}/${look.fontFamily}`;
   const payload = item.payload;
 
   switch (payload.kind) {
@@ -285,6 +375,7 @@ function ProjectedItem({
           label={payload.label}
           text={payload.text}
           counter={`${payload.index} / ${payload.total}`}
+          credit={payload.credit}
         />
       );
     case "scripture":
@@ -303,14 +394,103 @@ function ProjectedItem({
       return (
         <ProjectedText
           fitKey={fitKey}
-          heading={payload.heading ?? item.title}
+          heading={payload.heading}
           text={payload.text}
           // Notices get their own look so the congregation can tell an
           // announcement from Scripture at a glance.
           variant={item.contentType === "announcement" ? "notice" : "words"}
         />
       );
+    case "countdown":
+      return (
+        <ProjectedCountdown
+          itemId={item.id}
+          payload={payload}
+          shownAt={shownAt}
+          live={!hidden}
+        />
+      );
+    case "loop":
+      return (
+        <ProjectedLoop
+          item={item}
+          payload={payload}
+          settings={settings}
+          shownAt={shownAt}
+          hidden={hidden}
+        />
+      );
   }
+}
+
+/** Time left, worked out from when the countdown went up. */
+function ProjectedCountdown({
+  itemId,
+  payload,
+  shownAt,
+  live,
+}: {
+  itemId: string;
+  payload: Extract<ContentPayload, { kind: "countdown" }>;
+  shownAt: number;
+  live: boolean;
+}) {
+  const left = countdownEnd(payload, shownAt) - useNow(live);
+  const finished = left <= 0;
+
+  // Moves on once, at the moment it runs out. One that had already run out when
+  // it was shown stays, so Back does not bounce straight forward again.
+  const ran = useRef(false);
+  useEffect(() => {
+    if (!live) {
+      return;
+    }
+    if (!finished) {
+      ran.current = true;
+    } else if (ran.current && payload.thenNext) {
+      ran.current = false;
+      void presentationApi.finishCountdown(itemId).catch(() => undefined);
+    }
+  }, [finished, itemId, live, payload.thenNext]);
+
+  return (
+    <div className="pres-shell">
+      <div className="pres-countdown">
+        {payload.heading ? (
+          <h1 className="pres-content__heading">{payload.heading}</h1>
+        ) : null}
+        <p className="pres-countdown__time" role="timer">
+          {formatLeft(left)}
+        </p>
+      </div>
+    </div>
+  );
+}
+
+/** Notices and pictures taking turns until the operator moves on. */
+function ProjectedLoop({
+  item,
+  payload,
+  settings,
+  shownAt,
+  hidden,
+}: {
+  item: PresentationItem;
+  payload: Extract<ContentPayload, { kind: "loop" }>;
+  settings: ScreenSettings;
+  shownAt: number;
+  hidden: boolean;
+}) {
+  const index = loopIndex(payload, useNow(true) - shownAt);
+  const slide = payload.slides[index];
+  return slide ? (
+    <Items
+      item={{ ...item, id: `${item.id}/${index}`, payload: slide }}
+      settings={settings}
+      shownAt={shownAt}
+      hidden={hidden}
+    />
+  ) : null;
 }
 
 /** Heading + optional label + words, shared by text, Scripture and songs. */
@@ -319,6 +499,7 @@ function ProjectedText({
   label,
   text,
   counter,
+  credit,
   headingSize,
   textSize,
   variant = "words",
@@ -328,6 +509,8 @@ function ProjectedText({
   label?: string;
   text: string;
   counter?: string;
+  /** Writers, copyright and licence, in small print. */
+  credit?: string;
   /** Exact sizes in CSS pixels, chosen for this one item. */
   headingSize?: number;
   textSize?: number;
@@ -354,7 +537,7 @@ function ProjectedText({
     void document.fonts.ready.then(fit);
     window.addEventListener("resize", fit);
     return () => window.removeEventListener("resize", fit);
-  }, [heading, label, text, headingSize, textSize, fitKey]);
+  }, [heading, label, text, credit, headingSize, textSize, fitKey]);
 
   return (
     <div className={`pres-shell pres-shell--${variant}`}>
@@ -382,6 +565,7 @@ function ProjectedText({
         {counter ? (
           <span className="pres-content__counter">{counter}</span>
         ) : null}
+        {credit ? <p className="pres-content__credit">{credit}</p> : null}
       </article>
     </div>
   );

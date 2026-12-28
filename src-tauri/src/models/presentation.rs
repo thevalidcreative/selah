@@ -188,7 +188,73 @@ pub enum ContentPayload {
         /// Total number of sections in the song.
         #[serde(default = "one")]
         total: u32,
+        /// Writers, copyright and licence, drawn small along the bottom.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        credit: Option<String>,
     },
+    /// Time left until something starts. The window drawing it works out the
+    /// time from the clock, so nothing has to be sent every second.
+    Countdown {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        heading: Option<String>,
+        /// How long to count for, starting when it is shown.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        seconds: Option<u32>,
+        /// Or the time of day to count down to, as `HH:MM` on this computer.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        until: Option<String>,
+        /// Move on to the next slide at zero.
+        #[serde(default)]
+        then_next: bool,
+    },
+    /// Notices and pictures that take turns until the operator moves on.
+    ///
+    /// It is one slide, so Next always leaves it.
+    Loop {
+        title: String,
+        /// How long each one stays up.
+        seconds: u32,
+        slides: Vec<ContentPayload>,
+    },
+}
+
+impl ContentPayload {
+    /// Every media file this content needs.
+    pub fn media_paths(&self) -> Vec<&str> {
+        match self {
+            ContentPayload::Media { path, .. } => vec![path],
+            ContentPayload::Loop { slides, .. } => slides
+                .iter()
+                .flat_map(ContentPayload::media_paths)
+                .collect(),
+            _ => Vec::new(),
+        }
+    }
+
+    /// Rejects content that would leave the congregation looking at nothing.
+    pub fn check(&self) -> Result<(), AppError> {
+        let problem = match self {
+            ContentPayload::Text { heading, text }
+                if text.trim().is_empty() && non_empty(heading).is_none() =>
+            {
+                "an item with no words cannot be saved"
+            }
+            ContentPayload::Countdown { seconds, until, .. }
+                if seconds.unwrap_or(0) == 0
+                    && !until.as_deref().is_some_and(|time| {
+                        chrono::NaiveTime::parse_from_str(time, "%H:%M").is_ok()
+                    }) =>
+            {
+                "a countdown needs a length or a time"
+            }
+            ContentPayload::Loop { slides, .. } if slides.is_empty() => {
+                "add at least one notice or picture"
+            }
+            ContentPayload::Loop { seconds: 0, .. } => "each notice needs some time on the screen",
+            _ => return Ok(()),
+        };
+        Err(AppError::InvalidConfiguration(problem.to_string()))
+    }
 }
 
 /// Serde default for counters that cannot sensibly be zero.
@@ -213,6 +279,9 @@ pub struct PresentationItem {
     pub content_type: ContentType,
     pub title: String,
     pub payload: ContentPayload,
+    /// The theme chosen for this item. Absent follows Settings.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub theme_id: Option<String>,
 }
 
 impl PresentationItem {
@@ -244,6 +313,7 @@ impl PresentationItem {
                 heading_size,
                 text_size,
             },
+            theme_id: None,
         }
     }
 
@@ -257,6 +327,15 @@ impl PresentationItem {
                 heading: Some(heading).filter(|h| !h.trim().is_empty()),
                 text: text.into(),
             },
+            theme_id: None,
+        }
+    }
+
+    /// Words whose heading may be missing; `title` names them for the operator.
+    pub fn words(title: &str, heading: Option<String>, text: String) -> Self {
+        Self {
+            payload: ContentPayload::Text { heading, text },
+            ..Self::plain_text(title, "")
         }
     }
 
@@ -305,6 +384,7 @@ impl PresentationItem {
                 end_ms: clip.and_then(|c| c.end_ms),
                 repeat: clip.map(|c| c.repeat),
             },
+            theme_id: None,
         }
     }
 
@@ -335,7 +415,9 @@ impl PresentationItem {
                 text,
                 index,
                 total,
+                credit: None,
             },
+            theme_id: None,
         }
     }
 }
@@ -357,6 +439,17 @@ pub enum ScreenMode {
     Clear,
 }
 
+/// A line laid over whatever is on the screen, such as a call to a parent.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ScreenMessage {
+    pub text: String,
+    /// When it goes away by itself, in milliseconds since 1970. Absent stays
+    /// until the operator removes it.
+    #[serde(default)]
+    pub until_ms: Option<i64>,
+}
+
 /// The state of the live presentation engine (what is on the projector).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -373,6 +466,16 @@ pub struct PresentationState {
     /// on the spot and is not part of the plan.
     #[serde(skip)]
     pub plan_slides: Vec<String>,
+    /// When the current item went up, in milliseconds since 1970. Countdowns
+    /// and loops are timed from it, so every window agrees.
+    #[serde(default)]
+    pub shown_at: i64,
+    #[serde(default)]
+    pub message: Option<ScreenMessage>,
+    /// When each countdown was first shown, so going Back to one that is still
+    /// running does not start it again.
+    #[serde(skip)]
+    pub countdown_starts: std::collections::HashMap<String, i64>,
 }
 
 /// A saved presentation (rows in the `presentations` table).
@@ -397,6 +500,8 @@ pub struct PresentationItemRecord {
     pub type_name: String,
     pub position: i64,
     pub payload: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub theme_id: Option<String>,
 }
 
 impl PresentationItemRecord {
@@ -419,6 +524,8 @@ impl PresentationItemRecord {
             ContentPayload::Text { .. } => ContentType::Text,
             ContentPayload::Media { .. } => ContentType::Image,
             ContentPayload::Song { .. } => ContentType::Song,
+            ContentPayload::Countdown { .. } => ContentType::Text,
+            ContentPayload::Loop { .. } => ContentType::Announcement,
         });
 
         Ok(PresentationItem {
@@ -426,6 +533,7 @@ impl PresentationItemRecord {
             content_type,
             title: item_title(&payload),
             payload,
+            theme_id: self.theme_id.clone(),
         })
     }
 }
@@ -469,6 +577,12 @@ fn item_title(payload: &ContentPayload) -> String {
             Some(label) => format!("{title} — {label}"),
             None => title.clone(),
         },
+        ContentPayload::Countdown { heading, .. } => {
+            non_empty(heading).unwrap_or_else(|| "Countdown".to_string())
+        }
+        ContentPayload::Loop { title, .. } => {
+            non_empty(&Some(title.clone())).unwrap_or_else(|| "Announcements".to_string())
+        }
     }
 }
 
@@ -483,6 +597,7 @@ mod tests {
             type_name: type_name.to_string(),
             position: 1,
             payload: payload.to_string(),
+            theme_id: None,
         }
     }
 

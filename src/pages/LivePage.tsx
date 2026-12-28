@@ -9,6 +9,7 @@ import { Link } from "react-router-dom";
 
 import { EmptyHint } from "@/components/PageHeader";
 import ListeningPanel from "@/components/live/ListeningPanel";
+import MessagePanel from "@/components/live/MessagePanel";
 import PlanList from "@/components/plan/PlanList";
 import QuickSearch from "@/components/plan/QuickSearch";
 import SlidePreview from "@/components/plan/SlidePreview";
@@ -239,7 +240,9 @@ export default function LivePage() {
             <div className="relative overflow-hidden rounded-lg border border-border">
               <SlidePreview
                 look={look}
-                item={live.mode === "normal" ? live.current : null}
+                item={live.mode === "logo" ? null : live.current}
+                cleared={live.mode !== "normal"}
+                shownAt={live.shownAt}
               />
               {live.mode === "black" ? (
                 <div className="absolute inset-0 grid place-items-center bg-black text-xs text-white/60">
@@ -311,6 +314,7 @@ export default function LivePage() {
             )}
           </div>
 
+          <MessagePanel message={live.message} attempt={attempt} />
           <ListeningPanel onAdd={add} onError={setError} />
         </aside>
       </div>

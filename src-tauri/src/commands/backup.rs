@@ -7,7 +7,7 @@ use crate::backup;
 use crate::errors::{AppError, CommandResult};
 use crate::state::AppState;
 
-fn chosen_path(
+pub(super) fn chosen_path(
     file: Option<tauri_plugin_dialog::FilePath>,
 ) -> Result<Option<std::path::PathBuf>, AppError> {
     file.map(|file| {

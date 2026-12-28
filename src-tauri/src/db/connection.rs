@@ -27,6 +27,11 @@ pub const MIGRATIONS: &[Migration] = &[
         name: "translations_and_playback",
         sql: include_str!("../../migrations/0004_translations_and_playback.sql"),
     },
+    Migration {
+        version: 5,
+        name: "themes_and_song_details",
+        sql: include_str!("../../migrations/0005_themes_and_song_details.sql"),
+    },
 ];
 
 /// A single ordered schema migration.

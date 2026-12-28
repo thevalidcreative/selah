@@ -55,6 +55,9 @@ ort = { version = "=2.0.0-rc.12", default-features = false, features = [
 ndarray = { version = "0.17", optional = true }
 tracing-appender = "0.2.5"
 tauri-plugin-dialog = "2"
+zip = { version = "2", default-features = false, features = ["deflate"] }
+roxmltree = "0.20"
+base64 = "0.22"
 
 [features]
 default = ["moonshine"]

@@ -20,6 +20,7 @@ import { Button } from "@/components/ui/button";
 import { useSettings } from "@/hooks/useSettings";
 import { audioApi, bibleApi, presentationApi, speechApi } from "@/lib/api";
 import { friendlyContentType } from "@/lib/content";
+import { payloadSummary } from "@/lib/payload";
 import type {
   AudioCaptureState,
   DisplayInfo,
@@ -185,9 +186,7 @@ export default function HomePage() {
             <div className="space-y-1.5">
               <p className="text-sm font-medium">{current.title}</p>
               <p className="selectable line-clamp-3 text-sm text-muted-foreground">
-                {current.payload.kind === "media"
-                  ? current.payload.path
-                  : current.payload.text}
+                {payloadSummary(current.payload)}
               </p>
             </div>
           )}

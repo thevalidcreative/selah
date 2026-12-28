@@ -4,7 +4,7 @@ import { presentationApi } from "@/lib/api";
 import { EVENTS, useTauriEvent } from "@/lib/events";
 import type { PresentationState } from "@/types";
 
-const EMPTY: PresentationState = { queue: [], history: [], mode: "normal" };
+const EMPTY: PresentationState = { queue: [], history: [], mode: "normal", shownAt: 0 };
 
 /** What is on the congregation's screen, kept up to date. */
 export function useProjector(): { live: PresentationState; open: boolean } {

@@ -208,3 +208,32 @@ export function showNextItem(): Promise<PresentationState> {
 export function showPreviousItem(): Promise<PresentationState> {
   return command<PresentationState>("show_previous_item");
 }
+
+/** Lays a line over the screen; empty words take it away. */
+export function setScreenMessage(
+  text: string,
+  seconds?: number,
+): Promise<PresentationState> {
+  return command<PresentationState>("set_screen_message", {
+    text,
+    seconds: seconds ?? null,
+  });
+}
+
+/** Sent by the projector when a countdown reaches zero. */
+export function finishCountdown(itemId: string): Promise<void> {
+  return command<void>("finish_countdown", { itemId });
+}
+
+/** Chooses how one plan item looks; no theme follows Settings. */
+export function setPresentationItemTheme(
+  presentationId: string,
+  itemId: string,
+  themeId?: string,
+): Promise<void> {
+  return command<void>("set_presentation_item_theme", {
+    presentationId,
+    itemId,
+    themeId: themeId ?? null,
+  });
+}

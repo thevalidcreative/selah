@@ -9,6 +9,7 @@
 pub mod audio;
 pub mod backup;
 pub mod bible;
+pub mod deck;
 pub mod media;
 pub mod presentation;
 pub mod scripture;
@@ -73,6 +74,9 @@ pub fn all_handlers() -> impl Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool + Send 
         presentation::show_payload,
         presentation::set_screen_mode,
         presentation::quick_search,
+        presentation::set_screen_message,
+        presentation::finish_countdown,
+        presentation::set_presentation_item_theme,
         presentation::show_next_item,
         presentation::show_previous_item,
         // media
@@ -92,6 +96,10 @@ pub fn all_handlers() -> impl Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool + Send 
         songs::save_song,
         songs::delete_song,
         songs::project_song,
+        songs::import_songs,
+        deck::choose_deck,
+        deck::save_deck_page,
+        deck::finish_deck,
         // backup
         backup::backup_library,
         backup::choose_backup,

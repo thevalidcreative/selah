@@ -677,7 +677,7 @@ impl<'a> PresentationRepository<'a> {
         };
 
         let mut stmt = self.conn.prepare(
-            "SELECT id, presentation_id, type, position, payload FROM presentation_items
+            "SELECT id, presentation_id, type, position, payload, theme_id FROM presentation_items
              WHERE presentation_id = ?1 ORDER BY position",
         )?;
         let rows = stmt.query_map([&id], |row| {
@@ -687,6 +687,7 @@ impl<'a> PresentationRepository<'a> {
                 type_name: row.get(2)?,
                 position: row.get(3)?,
                 payload: row.get(4)?,
+                theme_id: row.get(5)?,
             })
         })?;
         let items = rows.collect::<Result<Vec<_>, _>>()?;
@@ -704,7 +705,7 @@ impl<'a> PresentationRepository<'a> {
     pub fn get_item(&self, item_id: &str) -> Result<Option<PresentationItemRecord>, AppError> {
         self.conn
             .query_row(
-                "SELECT id, presentation_id, type, position, payload
+                "SELECT id, presentation_id, type, position, payload, theme_id
                  FROM presentation_items WHERE id = ?1",
                 [item_id],
                 |row| {
@@ -714,6 +715,7 @@ impl<'a> PresentationRepository<'a> {
                         type_name: row.get(2)?,
                         position: row.get(3)?,
                         payload: row.get(4)?,
+                        theme_id: row.get(5)?,
                     })
                 },
             )
@@ -733,14 +735,15 @@ impl<'a> PresentationRepository<'a> {
             |row| row.get(0),
         )?;
         tx.execute(
-            "INSERT INTO presentation_items (id, presentation_id, type, position, payload)
-             VALUES (?1, ?2, ?3, ?4, ?5)",
+            "INSERT INTO presentation_items (id, presentation_id, type, position, payload, theme_id)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
             params![
                 item.id,
                 presentation_id,
                 item.type_name,
                 max + 1,
-                item.payload
+                item.payload,
+                item.theme_id
             ],
         )?;
         tx.execute(
@@ -783,6 +786,23 @@ impl<'a> PresentationRepository<'a> {
             params![Self::now(), presentation_id],
         )?;
         tx.commit()?;
+        Ok(())
+    }
+
+    /// Chooses the theme of a stored item; `None` follows Settings.
+    pub fn set_item_theme(
+        &self,
+        presentation_id: &str,
+        item_id: &str,
+        theme_id: Option<&str>,
+    ) -> Result<(), AppError> {
+        let changed = self.conn.execute(
+            "UPDATE presentation_items SET theme_id = ?1 WHERE id = ?2 AND presentation_id = ?3",
+            params![theme_id, item_id, presentation_id],
+        )?;
+        if changed == 0 {
+            return Err(AppError::Presentation(format!("item {item_id} not found")));
+        }
         Ok(())
     }
 
@@ -831,14 +851,15 @@ impl<'a> PresentationRepository<'a> {
         let copy = self.create(&format!("{} (copy)", source.name))?;
         for item in &source.items {
             tx.execute(
-                "INSERT INTO presentation_items (id, presentation_id, type, position, payload)
-                 VALUES (?1, ?2, ?3, ?4, ?5)",
+                "INSERT INTO presentation_items (id, presentation_id, type, position, payload, theme_id)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
                 params![
                     uuid::Uuid::new_v4().to_string(),
                     copy.id,
                     item.type_name,
                     item.position,
-                    item.payload
+                    item.payload,
+                    item.theme_id
                 ],
             )?;
         }

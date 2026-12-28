@@ -10,11 +10,13 @@ pub mod search;
 use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 
-use crate::bible::repository::BibleRepository;
+use crate::bible::repository::{BibleRepository, SettingsRepository};
+use crate::deck::SlideWords;
 use crate::errors::AppError;
 use crate::models::presentation::{
     ContentPayload, Presentation, PresentationItem, PresentationItemRecord,
 };
+use crate::models::settings::{AppSettings, SETTINGS_KEY};
 use crate::scripture::ScriptureReference;
 use crate::songs::SongRepository;
 
@@ -41,6 +43,15 @@ pub enum PlanReference {
         /// Shown in the plan if the passage can no longer be found.
         reference: String,
     },
+    /// Pictures of the pages of an imported PowerPoint or PDF.
+    Deck {
+        title: String,
+        #[serde(default)]
+        files: Vec<String>,
+        /// The words instead, when the pages could not be drawn.
+        #[serde(default)]
+        words: Vec<SlideWords>,
+    },
 }
 
 /// One plan item with the slides it opens out into.
@@ -51,6 +62,8 @@ pub struct PlanEntry {
     pub type_name: String,
     pub title: String,
     pub slides: Vec<PresentationItem>,
+    /// The theme chosen for this item. Absent follows Settings.
+    pub theme_id: Option<String>,
     /// Why this item cannot be shown, in words for the operator.
     pub problem: Option<String>,
 }
@@ -82,15 +95,29 @@ pub fn expand(
                 end_verse,
             },
         )?,
+        Ok(PlanReference::Deck {
+            title,
+            files,
+            words,
+        }) => files
+            .into_iter()
+            .map(|file| PresentationItem::media(&title, file, Some("image".to_string()), None))
+            .chain(
+                words
+                    .into_iter()
+                    .map(|slide| PresentationItem::words(&title, slide.heading, slide.text)),
+            )
+            .collect(),
         Err(_) => vec![record.to_item()?],
     };
     for (index, slide) in slides.iter_mut().enumerate() {
         slide.id = format!("{}#{index}", record.id);
+        slide.theme_id = record.theme_id.clone();
     }
     Ok(slides)
 }
 
-/// Every section of a song, in order.
+/// Every section of a song as it is sung. The first carries the credit line.
 pub fn song_slides(
     conn: &Connection,
     song_id: &str,
@@ -105,21 +132,30 @@ pub fn song_slides(
             song.title
         )));
     }
-    let total = song.sections.len() as u32;
-    Ok(song
-        .sections
+    let licence = SettingsRepository::new(conn)
+        .get_json::<AppSettings>(SETTINGS_KEY)
+        .ok()
+        .flatten()
+        .and_then(|settings| settings.general.ccli_licence);
+    let sung = song.sung();
+    let total = sung.len() as u32;
+    let mut slides: Vec<PresentationItem> = sung
         .into_iter()
         .enumerate()
         .map(|(index, section)| {
             PresentationItem::song_section(
                 &song.title,
-                section.label,
-                section.text,
+                section.label.clone(),
+                section.text.clone(),
                 index as u32 + 1,
                 total,
             )
         })
-        .collect())
+        .collect();
+    if let Some(ContentPayload::Song { credit, .. }) = slides.first_mut().map(|s| &mut s.payload) {
+        *credit = song.credit(licence.as_deref());
+    }
+    Ok(slides)
 }
 
 /// One slide per verse, so long passages stay readable.
@@ -151,16 +187,19 @@ pub fn entries(conn: &Connection, plan: &Presentation) -> Vec<PlanEntry> {
                 Ok(slides) => (slides, None),
                 Err(err) => (Vec::new(), Some(plain_message(&err))),
             };
-            if let Some(ContentPayload::Media { path, .. }) = slides.first().map(|s| &s.payload) {
-                if !std::path::Path::new(path).is_file() {
-                    problem = Some("this file has been moved or deleted".to_string());
-                }
+            let missing = slides
+                .iter()
+                .flat_map(|slide| slide.payload.media_paths())
+                .any(|path| !std::path::Path::new(path).is_file());
+            if missing {
+                problem = Some("a file in this has been moved or deleted".to_string());
             }
             PlanEntry {
                 item_id: record.id.clone(),
                 type_name: record.type_name.clone(),
                 title: entry_title(record, &slides),
                 slides,
+                theme_id: record.theme_id.clone(),
                 problem,
             }
         })
@@ -197,6 +236,7 @@ fn entry_title(record: &PresentationItemRecord, slides: &[PresentationItem]) -> 
             _ => title,
         },
         Ok(PlanReference::PassageRef { reference, .. }) => reference,
+        Ok(PlanReference::Deck { title, .. }) => title,
         Err(_) => slides
             .first()
             .map(|slide| slide.title.clone())
@@ -250,6 +290,7 @@ mod tests {
                     section("Verse 1", "Amazing grace"),
                     section("Verse 2", "'Twas grace that taught"),
                 ],
+                ..Default::default()
             })
             .unwrap()
             .id
@@ -262,6 +303,7 @@ mod tests {
             type_name: "song".into(),
             position: 1,
             payload: serde_json::to_string(payload).unwrap(),
+            theme_id: None,
         }
     }
 
@@ -325,6 +367,7 @@ mod tests {
                 type_name: "text".into(),
                 position: 0,
                 payload: r#"{"kind":"text","heading":"Welcome","text":"Hello"}"#.into(),
+                theme_id: None,
             },
         )
         .unwrap();
@@ -360,5 +403,97 @@ mod tests {
         assert_eq!(order(&plan.id), ["c", "a", "b"]);
         assert_eq!(order(&copy.id), ["a", "b", "c"]);
         assert_eq!(copy.name, "Sunday (copy)");
+    }
+
+    #[test]
+    fn a_song_follows_its_order_and_credits_the_first_slide() {
+        let conn = db();
+        let id = song(&conn);
+        let repo = SongRepository::new(&conn);
+        let section = |text: &str| SongSectionInput {
+            label: None,
+            text: text.into(),
+        };
+        let input = SongInput {
+            title: "Amazing Grace".into(),
+            ccli_number: Some("123".into()),
+            sections: vec![section("one"), section("two")],
+            order: vec![2, 1, 2],
+            ..Default::default()
+        };
+        repo.update(&id, &input).unwrap();
+
+        let slides = song_slides(&conn, &id, "").unwrap();
+        let words: Vec<_> = slides
+            .iter()
+            .map(|slide| match &slide.payload {
+                ContentPayload::Song { text, credit, .. } => (text.as_str(), credit.as_deref()),
+                other => panic!("not a song: {other:?}"),
+            })
+            .collect();
+        assert_eq!(
+            words,
+            [
+                ("two", Some("CCLI Song # 123")),
+                ("one", None),
+                ("two", None)
+            ]
+        );
+    }
+
+    #[test]
+    fn an_imported_deck_is_one_item_with_a_slide_per_page() {
+        let conn = db();
+        let mut deck = record(&PlanReference::Deck {
+            title: "Sermon".into(),
+            files: vec!["/gone/001.jpg".into(), "/gone/002.jpg".into()],
+            words: vec![],
+        });
+        deck.theme_id = Some("t".into());
+        let slides = expand(&conn, &deck).unwrap();
+        assert_eq!(slides.len(), 2);
+        assert_eq!(slides[1].id, "item#1");
+        assert_eq!(slides[1].theme_id.as_deref(), Some("t"));
+    }
+
+    #[test]
+    fn a_picture_missing_from_a_loop_is_reported() {
+        let conn = db();
+        let repo = PresentationRepository::new(&conn);
+        let plan = repo.create("Sunday").unwrap();
+        let item = PresentationItemRecord {
+            payload: r#"{"kind":"loop","title":"Notices","seconds":8,"slides":[
+                {"kind":"text","text":"Hello"},{"kind":"media","path":"/gone.jpg"}]}"#
+                .into(),
+            ..record(&PlanReference::SongRef {
+                song_id: String::new(),
+                title: String::new(),
+            })
+        };
+        repo.add_item(&plan.id, &item).unwrap();
+        repo.set_item_theme(&plan.id, "item", Some("t")).unwrap();
+        let copy = repo.duplicate(&plan.id).unwrap();
+        let entries = entries(&conn, &repo.get(&copy.id).unwrap().unwrap());
+        assert_eq!(entries[0].title, "Notices");
+        assert_eq!(entries[0].theme_id.as_deref(), Some("t"));
+        assert!(entries[0].problem.is_some());
+    }
+
+    #[test]
+    fn empty_countdowns_and_loops_are_refused() {
+        let check = |json: &str| {
+            serde_json::from_str::<ContentPayload>(json)
+                .unwrap()
+                .check()
+                .is_ok()
+        };
+        assert!(check(r#"{"kind":"countdown","seconds":300}"#));
+        assert!(check(r#"{"kind":"countdown","until":"09:30"}"#));
+        assert!(!check(r#"{"kind":"countdown"}"#));
+        assert!(!check(r#"{"kind":"countdown","until":"25:00"}"#));
+        assert!(!check(
+            r#"{"kind":"loop","title":"x","seconds":8,"slides":[]}"#
+        ));
+        assert!(check(r#"{"kind":"text","heading":"Welcome","text":""}"#));
     }
 }

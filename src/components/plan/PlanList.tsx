@@ -6,6 +6,9 @@ import {
   Megaphone,
   Music,
   Pencil,
+  Presentation,
+  Repeat,
+  Timer,
   TriangleAlert,
   Type,
   Video,
@@ -23,11 +26,18 @@ const ICONS: Record<string, typeof Music> = {
   image: Image,
   video: Video,
   announcement: Megaphone,
+  countdown: Timer,
+  loop: Repeat,
+  deck: Presentation,
 };
 
-/** True for items whose words were typed into the plan itself. */
+/** True for items that were made in the plan itself. */
 function editable(entry: PlanEntry): boolean {
-  return entry.slides.length === 1 && entry.slides[0].payload.kind === "text";
+  return (
+    entry.typeName !== "deck" &&
+    entry.slides.length === 1 &&
+    ["text", "countdown", "loop"].includes(entry.slides[0].payload.kind)
+  );
 }
 
 /**

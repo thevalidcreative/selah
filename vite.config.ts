@@ -1,5 +1,6 @@
+import { cpSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { defineConfig } from "vite";
+import { defineConfig, type Plugin } from "vite";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 
@@ -10,9 +11,28 @@ const host = process.env.TAURI_DEV_HOST;
 const resolvePath = (relative: string) =>
   fileURLToPath(new URL(relative, import.meta.url));
 
+/**
+ * Files the PDF reader opens by name while it runs: fonts, character maps and
+ * image decoders. `lib/deck.ts` looks for them here, and in `node_modules`
+ * during development.
+ */
+const pdfFiles: Plugin = {
+  name: "selah-pdf-files",
+  apply: "build",
+  closeBundle() {
+    for (const folder of ["cmaps", "standard_fonts", "wasm"]) {
+      cpSync(
+        resolvePath(`./node_modules/pdfjs-dist/${folder}`),
+        resolvePath(`./dist/pdfjs/${folder}`),
+        { recursive: true },
+      );
+    }
+  },
+};
+
 // https://vite.dev/config/
 export default defineConfig({
-  plugins: [react(), tailwindcss()],
+  plugins: [react(), tailwindcss(), pdfFiles],
 
   resolve: {
     alias: {

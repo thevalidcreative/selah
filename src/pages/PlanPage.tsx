@@ -1,20 +1,41 @@
 import { useState } from "react";
-import { Copy, Pencil, Plus, Radio, Trash2, Type } from "lucide-react";
+import {
+  Copy,
+  Pencil,
+  Plus,
+  Presentation,
+  Radio,
+  Repeat,
+  Timer,
+  Trash2,
+  Type,
+} from "lucide-react";
 import { Link } from "react-router-dom";
 
 import PageHeader, { EmptyHint, Panel } from "@/components/PageHeader";
+import CountdownDialog from "@/components/plan/CountdownDialog";
+import LoopDialog from "@/components/plan/LoopDialog";
 import PlanList from "@/components/plan/PlanList";
 import QuickSearch from "@/components/plan/QuickSearch";
 import SlidePreview from "@/components/plan/SlidePreview";
 import WordsDialog, { type TypedWords } from "@/components/plan/WordsDialog";
+import ThemeSelect from "@/components/settings/ThemeSelect";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import { usePlans } from "@/hooks/usePlans";
 import { useSlideLook } from "@/hooks/useSlideLook";
 import { presentationApi } from "@/lib/api";
+import { importDeck } from "@/lib/deck";
 import { cn } from "@/lib/utils";
-import type { PlanEntry } from "@/types";
+import type { ContentPayload, PlanEntry } from "@/types";
+
+/** An item being written: a new one, or `itemId` when it is being changed. */
+interface Draft<K extends ContentPayload["kind"]> {
+  itemId?: string;
+  payload?: Extract<ContentPayload, { kind: K }>;
+}
 
 /** Getting a service ready: everything in it, in order. */
 export default function PlanPage() {
@@ -24,6 +45,10 @@ export default function PlanPage() {
   const [renaming, setRenaming] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [words, setWords] = useState<TypedWords | null>(null);
+  const [countdown, setCountdown] = useState<Draft<"countdown"> | null>(null);
+  const [loop, setLoop] = useState<Draft<"loop"> | null>(null);
+  const [importing, setImporting] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   const [openId, setOpenId] = useState<string>();
   const look = useSlideLook();
   const opened = plan?.entries.find((entry) => entry.itemId === openId);
@@ -40,27 +65,60 @@ export default function PlanPage() {
     }
   }
 
-  function saveWords(draft: TypedWords) {
+  /** Adds an item to the plan, or changes the one named. */
+  function store(type: string, payload: ContentPayload, itemId?: string) {
     if (!plan) {
       return;
     }
-    const type = draft.notice ? "announcement" : "text";
-    const payload = JSON.stringify({
-      kind: "text",
-      heading: draft.heading.trim(),
-      text: draft.text.trim(),
-    });
-    setWords(null);
+    const json = JSON.stringify(payload);
     void run(() =>
-      draft.itemId
+      itemId
         ? presentationApi.updatePresentationItem({
             presentationId: plan.id,
-            itemId: draft.itemId,
+            itemId,
             type,
-            payload,
+            payload: json,
           })
-        : presentationApi.addPresentationItem(plan.id, type, payload),
+        : presentationApi.addPresentationItem(plan.id, type, json),
     );
+  }
+
+  function saveWords(draft: TypedWords) {
+    setWords(null);
+    store(
+      draft.notice ? "announcement" : "text",
+      {
+        kind: "text",
+        heading: draft.heading.trim(),
+        text: draft.text.trim(),
+      },
+      draft.itemId,
+    );
+  }
+
+  async function bringInSlides() {
+    if (!plan) {
+      return;
+    }
+    setNotice(null);
+    setError(null);
+    try {
+      const deck = await importDeck(setImporting);
+      if (deck) {
+        await run(() =>
+          presentationApi.addPresentationItem(plan.id, "deck", deck.payload),
+        );
+        if (deck.wordsOnly) {
+          setNotice(
+            "Only the words came in, because this computer has neither PowerPoint nor LibreOffice. For the full design, save the file as a PDF and bring that in.",
+          );
+        }
+      }
+    } catch (e: unknown) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setImporting(null);
+    }
   }
 
   function edit(entry: PlanEntry) {
@@ -72,6 +130,10 @@ export default function PlanPage() {
         heading: payload.heading ?? "",
         text: payload.text,
       });
+    } else if (payload?.kind === "countdown") {
+      setCountdown({ itemId: entry.itemId, payload });
+    } else if (payload?.kind === "loop") {
+      setLoop({ itemId: entry.itemId, payload });
     }
   }
 
@@ -102,6 +164,15 @@ export default function PlanPage() {
           className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive"
         >
           {error}
+        </p>
+      ) : null}
+
+      {importing ?? notice ? (
+        <p
+          role="status"
+          className="rounded-md border border-border bg-muted px-3 py-2 text-sm"
+        >
+          {importing ?? notice}
         </p>
       ) : null}
 
@@ -187,27 +258,47 @@ export default function PlanPage() {
                   }}
                 />
               ) : null}
-              <div className="flex gap-2">
-                <div className="flex-1">
-                  <QuickSearch
-                    onAdd={(result) =>
-                      void run(() =>
-                        presentationApi.addPresentationItem(
-                          plan.id,
-                          result.typeName,
-                          result.payload,
-                        ),
-                      )
-                    }
-                  />
-                </div>
+              <QuickSearch
+                onAdd={(result) =>
+                  void run(() =>
+                    presentationApi.addPresentationItem(
+                      plan.id,
+                      result.typeName,
+                      result.payload,
+                    ),
+                  )
+                }
+              />
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="mr-1 text-xs text-muted-foreground">
+                  Or add
+                </span>
                 <Button
+                  size="sm"
                   variant="outline"
                   onClick={() =>
                     setWords({ notice: false, heading: "", text: "" })
                   }
                 >
-                  <Type className="size-4" /> Own words
+                  <Type className="size-3.5" /> Own words
+                </Button>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => setCountdown({})}
+                >
+                  <Timer className="size-3.5" /> Countdown
+                </Button>
+                <Button size="sm" variant="outline" onClick={() => setLoop({})}>
+                  <Repeat className="size-3.5" /> Announcements
+                </Button>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={importing !== null}
+                  onClick={() => void bringInSlides()}
+                >
+                  <Presentation className="size-3.5" /> PowerPoint or PDF
                 </Button>
               </div>
               <PlanList
@@ -228,15 +319,39 @@ export default function PlanPage() {
                 }
               />
               {opened?.slides.length ? (
-                <div className="grid grid-cols-[repeat(auto-fill,minmax(9rem,1fr))] gap-2 border-t border-border/60 pt-3">
-                  {opened.slides.map((slide) => (
-                    <SlidePreview
-                      key={slide.id}
-                      item={slide}
-                      look={look}
-                      className="rounded-md"
-                    />
-                  ))}
+                <div className="space-y-3 border-t border-border/60 pt-3">
+                  {look.themes.length > 0 ? (
+                    <div className="flex items-center gap-2">
+                      <Label htmlFor="item-theme">Theme</Label>
+                      <div className="w-52">
+                        <ThemeSelect
+                          id="item-theme"
+                          themes={look.themes}
+                          value={opened.themeId}
+                          standard="As set in Settings"
+                          onChange={(theme) =>
+                            void run(() =>
+                              presentationApi.setPresentationItemTheme(
+                                plan.id,
+                                opened.itemId,
+                                theme ?? undefined,
+                              ),
+                            )
+                          }
+                        />
+                      </div>
+                    </div>
+                  ) : null}
+                  <div className="grid grid-cols-[repeat(auto-fill,minmax(9rem,1fr))] gap-2">
+                    {opened.slides.map((slide) => (
+                      <SlidePreview
+                        key={slide.id}
+                        item={slide}
+                        look={look}
+                        className="rounded-md"
+                      />
+                    ))}
+                  </div>
                 </div>
               ) : null}
             </div>
@@ -256,6 +371,26 @@ export default function PlanPage() {
           words={words}
           onSave={saveWords}
           onClose={() => setWords(null)}
+        />
+      ) : null}
+      {countdown ? (
+        <CountdownDialog
+          countdown={countdown.payload}
+          onSave={(payload) => {
+            store("countdown", payload, countdown.itemId);
+            setCountdown(null);
+          }}
+          onClose={() => setCountdown(null)}
+        />
+      ) : null}
+      {loop ? (
+        <LoopDialog
+          loop={loop.payload}
+          onSave={(payload) => {
+            store("loop", payload, loop.itemId);
+            setLoop(null);
+          }}
+          onClose={() => setLoop(null)}
         />
       ) : null}
       {deleting && plan ? (

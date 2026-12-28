@@ -51,45 +51,8 @@ pub struct PresentationChangedEvent {
     pub item: Option<PresentationItem>,
     pub mode: crate::models::presentation::ScreenMode,
     pub projected: bool,
-}
-
-/// Payload of `presentation://settings` — how projected content should look.
-///
-/// The projector window is a separate webview, so it cannot read the operator's
-/// form state. This carries the values that change how projected content looks
-/// (background, text size, typeface, branding) so a Save in Settings applies
-/// immediately.
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct PresentationSettingsEvent {
-    pub background: String,
-    pub font_size: u32,
-    pub font_family: String,
-    pub fullscreen: bool,
-    pub follow_live: bool,
-    /// The operator's logo and line of text, drawn on every projected item.
-    pub branding: crate::models::settings::BrandingSettings,
-    /// Whether a video starts again when it reaches the end. Carried to the
-    /// projector so a Save changes a video that is on the screen right now,
-    /// instead of only the next one.
-    pub repeat_videos: bool,
-    /// How long one slide takes to fade into the next. Zero is a straight cut.
-    pub fade_ms: u32,
-}
-
-impl From<&crate::models::settings::PresentationSettings> for PresentationSettingsEvent {
-    fn from(settings: &crate::models::settings::PresentationSettings) -> Self {
-        Self {
-            background: settings.background.clone(),
-            font_size: settings.font_size,
-            font_family: settings.font_family.clone(),
-            fullscreen: settings.fullscreen,
-            follow_live: settings.follow_live,
-            branding: settings.branding.clone(),
-            repeat_videos: settings.repeat_videos,
-            fade_ms: settings.fade_ms,
-        }
-    }
+    pub shown_at: i64,
+    pub message: Option<crate::models::presentation::ScreenMessage>,
 }
 
 /// Payload emitted when the presentation display opens/closes.

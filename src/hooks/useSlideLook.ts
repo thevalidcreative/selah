@@ -2,21 +2,16 @@ import { useEffect, useState } from "react";
 
 import { useSettings } from "@/hooks/useSettings";
 import { presentationApi } from "@/lib/api";
-import type { AppSettings, DisplayInfo } from "@/types";
+import { STANDARD_LOOK, type ScreenSettings } from "@/lib/look";
+import type { DisplayInfo, Look } from "@/types";
 
-export type SlideLook = Pick<
-  AppSettings["presentation"],
-  "background" | "fontSize" | "fontFamily"
-> & {
-  /** Width of the congregation's screen, in the pixels text is sized in. */
-  screenWidth: number;
-};
+export type SlideLook = Look &
+  Pick<ScreenSettings, "themes" | "songThemeId" | "scriptureThemeId"> & {
+    /** Width of the congregation's screen, in the pixels text is sized in. */
+    screenWidth: number;
+  };
 
-const PLAIN = {
-  background: "#000000",
-  fontSize: 64,
-  fontFamily: "Creato Display",
-};
+const PLAIN = { ...STANDARD_LOOK, themes: [] };
 
 /** The saved look of the projector, for drawing slides in miniature. */
 export function useSlideLook(): SlideLook {

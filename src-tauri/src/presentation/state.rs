@@ -3,7 +3,9 @@
 //! The state struct itself lives in `models::presentation` so it can be
 //! serialized and shared; the state-transition logic lives here.
 
-use crate::models::presentation::{PresentationItem, PresentationState, ScreenMode};
+use crate::models::presentation::{
+    ContentPayload, PresentationItem, PresentationState, ScreenMode,
+};
 
 impl PresentationState {
     pub fn empty() -> Self {
@@ -14,7 +16,56 @@ impl PresentationState {
             mode: ScreenMode::Normal,
             plan_id: None,
             plan_slides: Vec::new(),
+            shown_at: 0,
+            message: None,
+            countdown_starts: Default::default(),
         }
+    }
+
+    /// Notes when the current item went up. `again` is true when it was already
+    /// on the screen and chosen once more, which starts a countdown afresh.
+    fn mark_shown(&mut self, again: bool) {
+        self.mark_shown_at(chrono::Utc::now().timestamp_millis(), again);
+    }
+
+    fn mark_shown_at(&mut self, now: i64, again: bool) {
+        self.shown_at = now;
+        let Some(item) = &self.current else {
+            return;
+        };
+        if let ContentPayload::Countdown {
+            seconds: Some(seconds),
+            until: None,
+            ..
+        } = &item.payload
+        {
+            let started = self.countdown_starts.get(&item.id).copied();
+            match started {
+                Some(start) if !again && now < start + i64::from(*seconds) * 1000 => {
+                    self.shown_at = start;
+                }
+                _ => {
+                    self.countdown_starts.insert(item.id.clone(), now);
+                }
+            }
+        }
+    }
+
+    /// Moves on from a countdown that has reached zero. Does nothing if the
+    /// operator has already moved on or has covered the screen.
+    pub fn finish_countdown(&mut self, item_id: &str) -> bool {
+        let finished = self.mode == ScreenMode::Normal
+            && self.current.as_ref().is_some_and(|item| {
+                item.id == item_id
+                    && matches!(
+                        item.payload,
+                        ContentPayload::Countdown {
+                            then_next: true,
+                            ..
+                        }
+                    )
+            });
+        finished && self.show_next()
     }
 
     /// Sets the current (projected) item, pushing the previous one onto the
@@ -25,6 +76,7 @@ impl PresentationState {
         }
         self.current = Some(item);
         self.mode = ScreenMode::Normal;
+        self.mark_shown(false);
     }
 
     pub fn clear(&mut self) {
@@ -55,6 +107,7 @@ impl PresentationState {
         }
         self.current = Some(previous);
         self.mode = ScreenMode::Normal;
+        self.mark_shown(false);
         true
     }
 
@@ -71,9 +124,11 @@ impl PresentationState {
         self.plan_id = Some(plan_id.to_string());
         self.plan_slides = slides.iter().map(|slide| slide.id.clone()).collect();
         self.queue = slides.split_off(index + 1);
+        let before = self.current.take().map(|item| item.id);
         self.current = slides.pop();
         self.history = slides;
         self.mode = ScreenMode::Normal;
+        self.mark_shown(before.is_some() && before == self.current.as_ref().map(|c| c.id.clone()));
         true
     }
 
@@ -117,6 +172,13 @@ impl PresentationState {
         let next = last_shown.map_or(0, |at| at + 1);
         self.plan_slides = slides.iter().map(|slide| slide.id.clone()).collect();
 
+        // A new look is not a new slide, so it applies straight away.
+        if let Some(current) = &mut self.current {
+            if let Some(same) = slides.iter().find(|slide| slide.id == current.id) {
+                current.theme_id = same.theme_id.clone();
+            }
+        }
+
         let mut before = slides;
         let after = before.split_off(next);
         // The slide on the screen is not also something to go back to.
@@ -157,6 +219,7 @@ mod tests {
                 heading: Some(title.to_string()),
                 text: title.to_string(),
             },
+            theme_id: None,
         }
     }
 
@@ -278,5 +341,61 @@ mod tests {
         let before = state.clone();
         state.sync_plan("other", plan(&["z"]));
         assert_eq!(state, before);
+    }
+
+    fn countdown(id: &str, then_next: bool) -> PresentationItem {
+        PresentationItem {
+            id: id.to_string(),
+            payload: ContentPayload::Countdown {
+                heading: None,
+                seconds: Some(60),
+                until: None,
+                then_next,
+            },
+            ..item(id)
+        }
+    }
+
+    #[test]
+    fn going_back_to_a_running_countdown_does_not_restart_it() {
+        let mut state = PresentationState::empty();
+        state.current = Some(countdown("c", false));
+        state.mark_shown_at(1_000, false);
+        state.mark_shown_at(31_000, false);
+        assert_eq!(state.shown_at, 1_000);
+        // Chosen again while it is on the screen: a fresh start.
+        state.mark_shown_at(40_000, true);
+        assert_eq!(state.shown_at, 40_000);
+        // Long finished, as at the next service.
+        state.mark_shown_at(900_000, false);
+        assert_eq!(state.shown_at, 900_000);
+    }
+
+    #[test]
+    fn a_finished_countdown_only_moves_on_when_it_should() {
+        let mut slides = plan(&["x", "after"]);
+        slides[0] = countdown("c", true);
+        let mut state = PresentationState::empty();
+        state.start_plan("p", slides.clone(), 0);
+        assert!(!state.finish_countdown("another"));
+        state.mode = ScreenMode::Black;
+        assert!(!state.finish_countdown("c"));
+        state.mode = ScreenMode::Normal;
+        assert!(state.finish_countdown("c"));
+        assert_eq!(state.current().unwrap().id, "after");
+        assert!(!state.finish_countdown("c"));
+
+        slides[0] = countdown("c", false);
+        state.start_plan("p", slides, 0);
+        assert!(!state.finish_countdown("c"));
+    }
+
+    #[test]
+    fn a_new_theme_reaches_the_slide_on_the_screen() {
+        let mut state = running(&["a", "b"], 0);
+        let mut slides = plan(&["a", "b"]);
+        slides[0].theme_id = Some("t".into());
+        state.sync_plan("p", slides);
+        assert_eq!(state.current().unwrap().theme_id.as_deref(), Some("t"));
     }
 }

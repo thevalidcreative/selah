@@ -49,17 +49,12 @@ pub fn update_settings(
         ..request.settings.clone()
     };
 
-    // A logo is a file like any other: the projector window may only read it
-    // once it has been granted, exactly like the media folder. A path that is
-    // gone is reported but must not block saving everything else.
-    if let Some(logo) = next.presentation.branding.logo.clone() {
-        let path = std::path::PathBuf::from(&logo);
-        match crate::media::grant_file(&app, &path) {
-            Ok(()) => tracing::info!(logo = %logo, "branding logo opened"),
-            Err(err) => tracing::warn!(
-                error = %err,
-                "branding logo could not be opened; it will not appear on screen"
-            ),
+    // The logo and backgrounds are files like any other: the projector window
+    // may only read them once they have been granted, exactly like the media
+    // folder. One that is gone must not block saving everything else.
+    for file in next.presentation.files() {
+        if let Err(err) = crate::media::grant_file(&app, std::path::Path::new(file)) {
+            tracing::warn!(error = %err, "a file used by the screen could not be opened");
         }
     }
 

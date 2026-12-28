@@ -1,5 +1,5 @@
 import { command } from "./client";
-import type { PresentationState, Song, SongInput } from "../../types";
+import type { PresentationState, Song, SongImport, SongInput } from "../../types";
 
 /**
  * Songs in the library.
@@ -38,4 +38,9 @@ export function projectSong(
   return command<PresentationState>("project_song", {
     request: { songId, section: section ?? null },
   });
+}
+
+/** Asks for song files and adds them; `null` when the operator cancelled. */
+export function importSongs(): Promise<SongImport | null> {
+  return command<SongImport | null>("import_songs");
 }

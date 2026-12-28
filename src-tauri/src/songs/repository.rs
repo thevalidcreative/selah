@@ -27,42 +27,27 @@ impl<'a> SongRepository<'a> {
     /// Every song, in alphabetical order, without sections (library list).
     pub fn list(&self) -> Result<Vec<Song>, AppError> {
         let mut stmt = self.conn.prepare(
-            "SELECT id, title, author, created_at, updated_at FROM songs
-             ORDER BY lower(title)",
+            "SELECT id, title, author, created_at, updated_at, copyright, ccli_number, verse_order
+             FROM songs ORDER BY lower(title)",
         )?;
-        let rows = stmt.query_map([], |row| {
-            Ok(Song {
-                id: row.get(0)?,
-                title: row.get(1)?,
-                author: row.get(2)?,
-                created_at: row.get(3)?,
-                updated_at: row.get(4)?,
-                sections: Vec::new(),
-            })
-        })?;
+        let rows = stmt.query_map([], song_from_row)?;
         rows.collect::<Result<Vec<_>, _>>().map_err(Into::into)
     }
 
     /// A single song with its sections in order.
     pub fn get(&self, id: &str) -> Result<Option<Song>, AppError> {
-        let meta = self
+        let song = self
             .conn
             .query_row(
-                "SELECT id, title, author, created_at, updated_at FROM songs WHERE id = ?1",
+                "SELECT id, title, author, created_at, updated_at, copyright, ccli_number,
+                        verse_order
+                 FROM songs WHERE id = ?1",
                 [id],
-                |row| {
-                    Ok((
-                        row.get::<_, String>(0)?,
-                        row.get::<_, String>(1)?,
-                        row.get::<_, Option<String>>(2)?,
-                        row.get::<_, String>(3)?,
-                        row.get::<_, String>(4)?,
-                    ))
-                },
+                song_from_row,
             )
             .optional()?;
 
-        let Some((id, title, author, created_at, updated_at)) = meta else {
+        let Some(song) = song else {
             return Ok(None);
         };
 
@@ -70,7 +55,7 @@ impl<'a> SongRepository<'a> {
             "SELECT id, label, text, position FROM song_sections
              WHERE song_id = ?1 ORDER BY position",
         )?;
-        let rows = stmt.query_map([&id], |row| {
+        let rows = stmt.query_map([&song.id], |row| {
             Ok(SongSection {
                 id: row.get(0)?,
                 label: row.get(1)?,
@@ -80,14 +65,7 @@ impl<'a> SongRepository<'a> {
         })?;
         let sections = rows.collect::<Result<Vec<_>, _>>()?;
 
-        Ok(Some(Song {
-            id,
-            title,
-            author,
-            created_at,
-            updated_at,
-            sections,
-        }))
+        Ok(Some(Song { sections, ..song }))
     }
 
     /// Creates a song and its sections in one transaction.
@@ -97,9 +75,18 @@ impl<'a> SongRepository<'a> {
 
         let tx = self.conn.unchecked_transaction()?;
         tx.execute(
-            "INSERT INTO songs (id, title, author, created_at, updated_at)
-             VALUES (?1, ?2, ?3, ?4, ?4)",
-            params![id, input.title, input.author, now],
+            "INSERT INTO songs (id, title, author, created_at, updated_at,
+                                copyright, ccli_number, verse_order)
+             VALUES (?1, ?2, ?3, ?4, ?4, ?5, ?6, ?7)",
+            params![
+                id,
+                input.title,
+                input.author,
+                now,
+                input.copyright,
+                input.ccli_number,
+                order_json(input)
+            ],
         )?;
         insert_sections(&tx, &id, input)?;
         tx.commit()?;
@@ -108,12 +95,39 @@ impl<'a> SongRepository<'a> {
             .ok_or_else(|| AppError::Internal(format!("song {id} vanished after insert")))
     }
 
+    /// Adds an imported song unless the library already has it. The same title
+    /// by a different writer is a different song.
+    pub fn add_new(&self, input: &SongInput) -> Result<bool, AppError> {
+        let same = |a: &str, b: &str| a.to_lowercase() == b.to_lowercase();
+        let known = self.list()?.iter().any(|song| {
+            same(&song.title, &input.title)
+                && match (&song.author, &input.author) {
+                    (Some(a), Some(b)) => same(a, b),
+                    _ => true,
+                }
+        });
+        if !known {
+            self.create(input)?;
+        }
+        Ok(!known)
+    }
+
     /// Replaces a song's title, author and sections as a whole.
     pub fn update(&self, id: &str, input: &SongInput) -> Result<Song, AppError> {
         let tx = self.conn.unchecked_transaction()?;
         let updated = tx.execute(
-            "UPDATE songs SET title = ?1, author = ?2, updated_at = ?3 WHERE id = ?4",
-            params![input.title, input.author, Self::now(), id],
+            "UPDATE songs SET title = ?1, author = ?2, updated_at = ?3, copyright = ?4,
+                              ccli_number = ?5, verse_order = ?6
+             WHERE id = ?7",
+            params![
+                input.title,
+                input.author,
+                Self::now(),
+                input.copyright,
+                input.ccli_number,
+                order_json(input),
+                id
+            ],
         )?;
         if updated == 0 {
             return Err(AppError::InvalidConfiguration(format!(
@@ -132,6 +146,25 @@ impl<'a> SongRepository<'a> {
         self.conn.execute("DELETE FROM songs WHERE id = ?1", [id])?;
         Ok(())
     }
+}
+
+/// A song without its sections, from the columns both queries above select.
+fn song_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Song> {
+    Ok(Song {
+        id: row.get(0)?,
+        title: row.get(1)?,
+        author: row.get(2)?,
+        created_at: row.get(3)?,
+        updated_at: row.get(4)?,
+        copyright: row.get(5)?,
+        ccli_number: row.get(6)?,
+        order: serde_json::from_str(&row.get::<_, String>(7)?).unwrap_or_default(),
+        sections: Vec::new(),
+    })
+}
+
+fn order_json(input: &SongInput) -> String {
+    serde_json::to_string(&input.order).unwrap_or_else(|_| "[]".to_string())
 }
 
 /// Writes the ordered section rows for a song.
@@ -171,6 +204,9 @@ mod tests {
         SongInput {
             title: title.to_string(),
             author: Some("Someone".to_string()),
+            copyright: Some("2001 Someone".to_string()),
+            ccli_number: Some("42".to_string()),
+            order: vec![1, 2, 1],
             sections: sections
                 .iter()
                 .map(|(label, text)| SongSectionInput {

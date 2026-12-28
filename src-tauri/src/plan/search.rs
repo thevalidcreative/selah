@@ -283,6 +283,7 @@ mod tests {
                     label: None,
                     text: "How sweet the sound\n100% true".into(),
                 }],
+                ..Default::default()
             })
             .unwrap();
         conn

@@ -4,6 +4,7 @@
 //! mirrors the shape of `bible::models::Verse` rather than storing a song as a
 //! single block of text.
 
+pub mod import;
 pub mod models;
 pub mod repository;
 

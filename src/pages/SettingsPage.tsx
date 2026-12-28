@@ -17,6 +17,9 @@ import PageHeader, {
   KeyValueList,
   Panel,
 } from "@/components/PageHeader";
+import SlidePreview from "@/components/plan/SlidePreview";
+import LookFields from "@/components/settings/LookFields";
+import ThemesPanel from "@/components/settings/ThemesPanel";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
@@ -33,7 +36,7 @@ import { Separator } from "@/components/ui/separator";
 import { Switch } from "@/components/ui/switch";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useSettings, type SettingsPatch } from "@/hooks/useSettings";
-import { FONT_OPTIONS, isLightColor, resolveFontFamily } from "@/lib/fonts";
+import { isLightColor, resolveFontFamily } from "@/lib/fonts";
 import { mediaUrl } from "@/lib/media";
 import {
   audioApi,
@@ -339,6 +342,24 @@ function GeneralSection({
             </SelectContent>
           </Select>
         </div>
+
+        <div className="space-y-1.5 sm:col-span-2">
+          <Label htmlFor="ccli-licence">CCLI licence number (optional)</Label>
+          <Input
+            id="ccli-licence"
+            value={settings.general.ccliLicence ?? ""}
+            onChange={(e) =>
+              update({
+                general: { ccliLicence: e.target.value || undefined },
+              })
+            }
+            placeholder="Your church's licence"
+          />
+          <p className="text-xs text-muted-foreground">
+            Shown in small print on the first slide of songs that have a CCLI
+            song number.
+          </p>
+        </div>
       </div>
     </Panel>
   );
@@ -609,8 +630,6 @@ function SpeechSection({
 // ------------------------------------------------------------ presentation
 
 /** Smallest / largest text size the projector offers (readable at the back). */
-const MIN_FONT_SIZE = 16;
-const MAX_FONT_SIZE = 200;
 
 function PresentationSection({
   settings,
@@ -624,7 +643,7 @@ function PresentationSection({
   const [busy, setBusy] = useState(false);
   // Pictures the operator already has, offered as logo choices — Selah never
   // guesses at a path, and there is no separate file dialog to learn.
-  const [logoChoices, setLogoChoices] = useState<MediaItem[]>([]);
+  const [files, setFiles] = useState<MediaItem[]>([]);
 
   useEffect(() => {
     presentationApi
@@ -636,16 +655,8 @@ function PresentationSection({
   useEffect(() => {
     mediaApi
       .listMedia()
-      .then((files) =>
-        setLogoChoices(
-          files.filter(
-            (file) =>
-              file.kind === "image" ||
-              /\.(png|jpe?g|gif|webp|svg)$/i.test(file.path),
-          ),
-        ),
-      )
-      .catch(() => setLogoChoices([]));
+      .then(setFiles)
+      .catch(() => setFiles([]));
   }, []);
 
   // Track the projector window from the events the Rust display manager emits,
@@ -679,8 +690,13 @@ function PresentationSection({
   }
 
   const { presentation } = settings;
+  const logoChoices = files.filter(
+    (file) =>
+      file.kind === "image" || /\.(png|jpe?g|gif|webp|svg)$/i.test(file.path),
+  );
   const fontFamily = resolveFontFamily(presentation.fontFamily);
-  const light = isLightColor(presentation.background);
+  const light =
+    !presentation.backgroundFile && isLightColor(presentation.background);
   const textColor = light ? "#141B2E" : "#FFFFFF";
   // A settings document saved before branding existed has no `branding` key,
   // so the fields are read defensively rather than trusted.
@@ -738,100 +754,11 @@ function PresentationSection({
             </p>
           </div>
 
-          <div className="space-y-1.5">
-            <Label htmlFor="background">Background colour</Label>
-            <div className="flex items-center gap-2">
-              <input
-                id="background"
-                type="color"
-                value={
-                  /^#[0-9a-f]{6}$/i.test(presentation.background)
-                    ? presentation.background
-                    : "#000000"
-                }
-                onChange={(e) =>
-                  update({ presentation: { background: e.target.value } })
-                }
-                className="h-9 w-12 shrink-0 cursor-pointer rounded-md border border-border/60 bg-transparent p-1"
-              />
-              <Input
-                aria-label="Background colour code"
-                value={presentation.background}
-                onChange={(e) =>
-                  update({ presentation: { background: e.target.value } })
-                }
-                placeholder="#000000"
-              />
-            </div>
-            <p className="text-xs text-muted-foreground">
-              Letters turn dark by themselves on a pale colour.
-            </p>
-          </div>
-
-          <div className="space-y-1.5">
-            <Label htmlFor="font-size">
-              Text size — {presentation.fontSize}px
-            </Label>
-            <input
-              id="font-size"
-              type="range"
-              min={MIN_FONT_SIZE}
-              max={MAX_FONT_SIZE}
-              step={2}
-              value={presentation.fontSize}
-              onChange={(e) =>
-                update({ presentation: { fontSize: Number(e.target.value) } })
-              }
-              className="h-9 w-full cursor-pointer accent-[var(--brand)]"
-            />
-            <Input
-              type="number"
-              min={MIN_FONT_SIZE}
-              max={MAX_FONT_SIZE}
-              value={presentation.fontSize}
-              aria-label="Text size in pixels"
-              onChange={(e) => {
-                const next = Number(e.target.value) || MIN_FONT_SIZE;
-                update({
-                  presentation: {
-                    fontSize: Math.min(
-                      Math.max(next, MIN_FONT_SIZE),
-                      MAX_FONT_SIZE,
-                    ),
-                  },
-                });
-              }}
-            />
-          </div>
-
-          <div className="space-y-1.5 sm:col-span-2">
-            <Label htmlFor="font-family">Typeface</Label>
-            {/*
-              Every option is drawn in its own typeface, so the choice can be
-              judged by eye rather than by name.
-            */}
-            <Select
-              value={fontFamily}
-              onValueChange={(value) =>
-                update({ presentation: { fontFamily: value } })
-              }
-            >
-              <SelectTrigger id="font-family">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {FONT_OPTIONS.map((font) => (
-                  <SelectItem
-                    key={font.family}
-                    value={font.family}
-                    style={{ fontFamily: `"${font.family}"` }}
-                  >
-                    {font.label} · {font.description}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
+          <LookFields
+            look={presentation}
+            files={files}
+            onChange={(patch) => update({ presentation: patch })}
+          />
 
           <div className="flex items-center justify-between rounded-lg border border-border/60 px-3 py-2">
             <div>
@@ -1114,29 +1041,19 @@ function PresentationSection({
       <Panel title="How it will look">
         <div
           aria-label="Preview of the projected screen"
-          className="relative grid place-items-center overflow-hidden rounded-lg border border-border/60 px-[6%] py-[6%]"
-          style={{
-            background: presentation.background,
-            color: textColor,
-            fontFamily: `"${fontFamily}"`,
-            minHeight: "9rem",
-          }}
+          className="relative max-w-lg overflow-hidden rounded-lg border border-border/60"
+          style={{ color: textColor, fontFamily: `"${fontFamily}"` }}
         >
-          <div className="text-center">
-            {/* Scaled down so a whole sample fits the settings panel. */}
-            <p
-              className="font-semibold uppercase tracking-[0.12em]"
-              style={{ fontSize: `${presentation.fontSize * 0.045}rem` }}
-            >
-              John 3:16
-            </p>
-            <p
-              className="font-light"
-              style={{ fontSize: `${presentation.fontSize * 0.035}rem` }}
-            >
-              For God so loved the world…
-            </p>
-          </div>
+          <SlidePreview
+            item={{
+              payload: {
+                kind: "text",
+                heading: "John 3:16",
+                text: "For God so loved the world…",
+              },
+            }}
+            look={{ ...presentation, screenWidth: 1920 }}
+          />
 
           {/*
             The overlay is shown in the same place it will appear on the real
@@ -1175,13 +1092,19 @@ function PresentationSection({
           ) : null}
         </div>
         <p className="mt-2 text-xs text-muted-foreground">
-          {fontFamily} · {presentation.fontSize}px · {presentation.background}
+          {fontFamily} · {presentation.fontSize}px
           {light ? " · dark letters" : " · light letters"}
           {hasBranding
             ? ` · branding ${branding.position}, ${branding.sizePercent}%`
             : " · no branding"}
         </p>
       </Panel>
+
+      <ThemesPanel
+        presentation={presentation}
+        files={files}
+        onChange={(patch) => update({ presentation: patch })}
+      />
     </>
   );
 }
@@ -1443,7 +1366,7 @@ function BackupSection() {
           A backup is one file with your songs, service plans, Bibles and
           settings. Keep it on a USB stick, or use it to set up another
           computer. Pictures and videos are not inside it, so copy their folder
-          as well.
+          as well, and bring PowerPoint and PDF slides in again.
         </p>
         <div className="flex flex-wrap gap-2">
           <Button

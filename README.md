@@ -67,6 +67,10 @@ sequenceDiagram
 - **Songs Library**: Songs are stored as ordered sections (verse, chorus, bridge) and presented one section at a time — the same step-by-step flow as Scripture, so a long song never has to be squeezed onto one screen.
 - **Media Folders**: Selah never hardcodes a media path. The operator picks a folder at runtime, Selah reads the pictures, videos and sound files inside it — and inside its sub-folders when the switch is on — and only that folder is readable by the projector window. The page lists what that folder holds, says so when a file appeared since last time, and reports any folder it could not read.
 - **Video Time Ranges**: a video can be trimmed without editing the file: **Preview** on a video plays it, sets a start and an end (6s → 30s), and decides whether the chosen part stops there or starts again. The choice can be saved with the file, so **Show** uses it from then on, and Settings → Screen holds the default for every other video.
+- **Themes**: Settings → Screen holds the standard look and any number of themes, each with a colour, picture or video behind the words. Songs and Bible verses can each use a theme, and so can a single item of a plan. The background stays put while the words change, so a moving one never restarts between verses.
+- **Countdowns, Announcements and Messages**: A countdown runs for some minutes or until a time of day. Announcements take turns until Next is pressed. Both are a single plan item timed by the clock, so every window agrees. A message is laid along the bottom of the screen without changing the slide.
+- **Song Details**: Copyright, CCLI number and sung order. The credit line, with the church's licence from Settings → Basics, is printed on the first slide of a song.
+- **Bringing Work In**: Songs from SongSelect (`.txt`, `.usr`), OpenLyrics (OpenLP), OpenSong, ChordPro and plain text. PDF pages become pictures. PowerPoint files are converted by PowerPoint (Windows) or LibreOffice (any system) if the computer has one; otherwise only the words of a `.pptx` come in.
 - **Projector Look**: Background colour, text size and typeface are set in Settings and applied to the congregation's screen when Save is pressed — an already-open projector window updates immediately. Media always fits the screen whole and is centred, rather than being cropped or zoomed to fill it.
 
 ## Design System
@@ -198,7 +202,7 @@ Detected scripture appears as a suggestion beside the slides. Click **Show** to 
 
 ### Running a Service
 
-1. **Plan** → name a service, then search for songs, verses, pictures and videos to add. Drag the grip to change the order.
+1. **Plan** → name a service, then search for songs, verses, pictures and videos to add. Drag the grip to change the order. The buttons under the search box add your own words, a countdown, announcements, or a PowerPoint or PDF file.
 2. **Live** → the plan is on the left, its slides in the middle, and what the congregation sees on the right. Click a slide to show it.
 3. The search box on Live shows anything on the spot; **Next** then returns to the plan.
 

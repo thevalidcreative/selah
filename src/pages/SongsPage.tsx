@@ -4,6 +4,7 @@ import {
   ChevronRight,
   ClipboardPaste,
   MonitorPlay,
+  FolderInput,
   Music,
   Plus,
   Save,
@@ -21,6 +22,7 @@ import { Separator } from "@/components/ui/separator";
 import { Textarea } from "@/components/ui/textarea";
 import { presentationApi, songsApi } from "@/lib/api";
 import { EVENTS, useTauriEvent } from "@/lib/events";
+import { payloadSummary } from "@/lib/payload";
 import { splitIntoVerses } from "@/lib/songs";
 import type { PresentationItem, Song, SongInput } from "@/types";
 
@@ -30,6 +32,10 @@ type SongDraft = {
   id?: string;
   title: string;
   author: string;
+  copyright: string;
+  ccliNumber: string;
+  /** 1-based section positions as they are sung; empty is straight through. */
+  order: number[];
   sections: { label: string; text: string }[];
 };
 
@@ -37,6 +43,9 @@ function emptyDraft(): SongDraft {
   return {
     title: "",
     author: "",
+    copyright: "",
+    ccliNumber: "",
+    order: [],
     sections: [{ label: "Verse 1", text: "" }],
   };
 }
@@ -46,6 +55,9 @@ function draftFromSong(song: Song): SongDraft {
     id: song.id,
     title: song.title,
     author: song.author ?? "",
+    copyright: song.copyright ?? "",
+    ccliNumber: song.ccliNumber ?? "",
+    order: song.order,
     sections:
       song.sections && song.sections.length > 0
         ? song.sections.map((section) => ({
@@ -142,6 +154,10 @@ export default function SongsPage() {
     setDraft((current) => ({
       ...current,
       sections: current.sections.filter((_, position) => position !== index),
+      // Later sections move up one, and the order has to follow them.
+      order: current.order
+        .filter((at) => at !== index + 1)
+        .map((at) => (at > index + 1 ? at - 1 : at)),
     }));
   }
 
@@ -149,6 +165,9 @@ export default function SongsPage() {
     const input: SongInput = {
       title: draft.title,
       author: draft.author || undefined,
+      copyright: draft.copyright || undefined,
+      ccliNumber: draft.ccliNumber || undefined,
+      order: draft.order,
       sections: draft.sections.map((section) => ({
         label: section.label || undefined,
         text: section.text,
@@ -164,6 +183,36 @@ export default function SongsPage() {
       setError(null);
       setNotice(
         `“${saved.title}” saved with ${saved.sections?.length ?? 0} sections.`,
+      );
+    } catch (e: unknown) {
+      setNotice(null);
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function bringIn() {
+    setBusy(true);
+    try {
+      const result = await songsApi.importSongs();
+      if (!result) {
+        return;
+      }
+      await reload();
+      const { added, alreadyThere, failed } = result;
+      setNotice(
+        [
+          `${added.length} song${added.length === 1 ? "" : "s"} added.`,
+          alreadyThere.length > 0
+            ? `Already in your library: ${alreadyThere.join(", ")}.`
+            : "",
+        ]
+          .join(" ")
+          .trim(),
+      );
+      setError(
+        failed.length > 0 ? `Could not bring in ${failed.join("; ")}` : null,
       );
     } catch (e: unknown) {
       setNotice(null);
@@ -273,8 +322,19 @@ export default function SongsPage() {
               </Button>
             }
           >
-            <p className="text-xs text-muted-foreground">
-              Start a blank song, or pick one below to edit it.
+            <Button
+              variant="outline"
+              size="sm"
+              className="w-full"
+              disabled={busy}
+              onClick={() => void bringIn()}
+            >
+              <FolderInput className="size-3.5" />
+              Bring in song files
+            </Button>
+            <p className="mt-2 text-xs text-muted-foreground">
+              From SongSelect, OpenLP, OpenSong, ChordPro or plain text. Choose
+              as many as you like.
             </p>
           </Panel>
 
@@ -373,6 +433,71 @@ export default function SongsPage() {
   );
 }
 
+/** The order the sections are sung in, so a chorus is only typed once. */
+function SungOrder({
+  sections,
+  order,
+  onChange,
+}: {
+  sections: SongDraft["sections"];
+  order: number[];
+  onChange: (order: number[]) => void;
+}) {
+  if (sections.length < 2) {
+    return null;
+  }
+  const name = (at: number) => sections[at - 1]?.label || `Section ${at}`;
+  return (
+    <div className="space-y-2 rounded-md border border-border/60 p-3">
+      <div className="flex items-center justify-between gap-2">
+        <p className="text-sm font-medium">Sung in this order</p>
+        {order.length > 0 ? (
+          <Button variant="ghost" size="sm" onClick={() => onChange([])}>
+            Straight through
+          </Button>
+        ) : null}
+      </div>
+      {order.length === 0 ? (
+        <p className="text-xs text-muted-foreground">
+          Straight through, top to bottom. To repeat a chorus, press the
+          sections below in the order you sing them.
+        </p>
+      ) : (
+        <ol className="flex flex-wrap gap-1.5" aria-label="Order">
+          {order.map((at, index) => (
+            <li key={index}>
+              <button
+                type="button"
+                className="rounded-full bg-brand/15 px-2.5 py-1 text-xs font-medium text-brand hover:line-through"
+                title="Take out"
+                aria-label={`Take out ${name(at)}, number ${index + 1}`}
+                onClick={() =>
+                  onChange(order.filter((_, position) => position !== index))
+                }
+              >
+                {name(at)}
+              </button>
+            </li>
+          ))}
+        </ol>
+      )}
+      <div className="flex flex-wrap gap-1.5">
+        {sections.map((_, index) => (
+          <Button
+            key={index}
+            variant="outline"
+            size="sm"
+            className="h-7 px-2 text-xs"
+            onClick={() => onChange([...order, index + 1])}
+          >
+            <Plus className="size-3" /> {name(index + 1)}
+          </Button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 /** Editor for one song: title, author and its ordered sections. */
 function SongEditor({
   draft,
@@ -413,6 +538,7 @@ function SongEditor({
     }
     onDraft({
       ...draft,
+      order: [],
       sections: preview.map((verse) => ({
         label: verse.label,
         text: verse.text,
@@ -476,6 +602,29 @@ function SongEditor({
           </div>
         </div>
 
+        <div className="grid gap-3 sm:grid-cols-2">
+          <div className="space-y-1.5">
+            <Label htmlFor="song-copyright">Copyright (optional)</Label>
+            <Input
+              id="song-copyright"
+              value={draft.copyright}
+              onChange={(e) => onDraft({ ...draft, copyright: e.target.value })}
+              placeholder="1998 Name of the publisher"
+            />
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="song-ccli">CCLI song number (optional)</Label>
+            <Input
+              id="song-ccli"
+              value={draft.ccliNumber}
+              onChange={(e) =>
+                onDraft({ ...draft, ccliNumber: e.target.value })
+              }
+              placeholder="1234567"
+            />
+          </div>
+        </div>
+
         <p className="text-xs text-muted-foreground">
           {filled} section{filled === 1 ? "" : "s"} with words. Each section is a
           separate screen on the projector.
@@ -525,6 +674,12 @@ function SongEditor({
             </li>
           ))}
         </ul>
+
+        <SungOrder
+          sections={draft.sections}
+          order={draft.order}
+          onChange={(order) => onDraft({ ...draft, order })}
+        />
 
         <div className="flex items-center gap-2">
           <Button
@@ -687,7 +842,7 @@ function NowShowing({
             </p>
           ) : null}
           <p className="selectable line-clamp-3 text-sm text-muted-foreground">
-            {payload?.kind === "media" ? payload.path : payload?.text}
+            {payload ? payloadSummary(payload) : null}
           </p>
         </div>
       )}

@@ -380,7 +380,31 @@
     animation: pres-fade-in var(--pres-fade, 250ms) ease-out;
   }
 
-  /* Black, Logo and Clear lie over the item instead of replacing it. */
+  .pres-layer[data-leaving="true"] {
+    @apply opacity-0;
+    transition: opacity var(--pres-fade, 250ms) ease-out;
+  }
+
+  /* Clear takes the items away and leaves what is behind them. */
+  .pres-items {
+    @apply absolute inset-0;
+    transition: opacity var(--pres-fade, 250ms) ease-out;
+  }
+
+  .pres-items[data-hidden="true"] {
+    @apply opacity-0;
+  }
+
+  /* Behind the words a picture fills the screen; nothing in it must be read. */
+  .pres-backdrop {
+    @apply absolute inset-0 h-full w-full object-cover;
+  }
+
+  .pres-backdrop__dim {
+    @apply absolute inset-0 bg-black;
+  }
+
+  /* Black and Logo lie over the item instead of replacing it. */
   .pres-cover {
     @apply pointer-events-none absolute inset-0 opacity-0;
     background: var(--pres-bg, #000000);
@@ -389,10 +413,6 @@
 
   .pres-cover[data-on="true"] {
     @apply opacity-100;
-  }
-
-  .pres-cover--clear {
-    z-index: 5;
   }
 
   .pres-cover--logo {
@@ -420,8 +440,8 @@
     @apply grid h-full w-full place-items-center overflow-hidden;
     /* A fixed row, so long words are measured against the screen, not themselves. */
     grid-template-rows: minmax(0, 1fr);
-    background: var(--pres-bg, #000000);
     color: var(--pres-fg, #ffffff);
+    text-shadow: var(--pres-shadow, none);
     font-family: var(--pres-font, "Creato Display"), system-ui, sans-serif;
     padding: 5vh 6vw;
   }
@@ -569,6 +589,37 @@
     @apply font-medium tracking-[0.3em];
     font-size: calc(var(--pres-size, 64px) * 0.35 * var(--pres-fit, 1));
     color: var(--pres-fg-muted, rgb(255 255 255 / 45%));
+  }
+
+  .pres-content__credit {
+    @apply font-normal;
+    max-width: 90%;
+    font-size: calc(var(--pres-size, 64px) * 0.28 * var(--pres-fit, 1));
+    line-height: 1.4;
+    color: var(--pres-fg-muted, rgb(255 255 255 / 45%));
+  }
+
+  .pres-countdown {
+    @apply flex flex-col items-center justify-center gap-[3vh] text-center;
+  }
+
+  .pres-countdown__time {
+    @apply leading-none font-semibold;
+    /* Every digit the same width, so the time does not shiver. */
+    font-variant-numeric: tabular-nums;
+    font-size: min(calc(var(--pres-size, 64px) * 4), 24vw);
+  }
+
+  /* Over everything but a black screen. */
+  .pres-message {
+    @apply absolute inset-x-0 bottom-0 z-25 text-center font-semibold;
+    padding: 2.5vh 4vw;
+    background: rgb(0 0 0 / 82%);
+    color: #ffffff;
+    font-family: var(--pres-font, "Creato Display"), system-ui, sans-serif;
+    font-size: calc(var(--pres-size, 64px) * 0.7);
+    line-height: 1.25;
+    animation: pres-fade-in var(--pres-fade, 250ms) ease-out;
   }
 
   .pres-text {

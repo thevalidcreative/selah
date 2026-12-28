@@ -275,6 +275,25 @@ export type ContentPayload =
       /** 1-based position of this section within the song. */
       index: number;
       total: number;
+      /** Writers, copyright and licence, drawn small. */
+      credit?: string;
+    }
+  | {
+      kind: "countdown";
+      heading?: string;
+      /** How long to count for, from when it is shown. */
+      seconds?: number;
+      /** Or the time of day to count down to, as `HH:MM`. */
+      until?: string;
+      /** Move on to the next slide at zero. */
+      thenNext: boolean;
+    }
+  | {
+      kind: "loop";
+      title: string;
+      /** How long each one stays up. */
+      seconds: number;
+      slides: ContentPayload[];
     };
 
 export interface PresentationItem {
@@ -282,6 +301,15 @@ export interface PresentationItem {
   contentType: ContentType;
   title: string;
   payload: ContentPayload;
+  /** The theme chosen for this item; absent follows Settings. */
+  themeId?: string;
+}
+
+/** A line laid over whatever is on the screen. */
+export interface ScreenMessage {
+  text: string;
+  /** When it goes away by itself, in milliseconds since 1970. */
+  untilMs?: number | null;
 }
 
 export interface PresentationState {
@@ -291,6 +319,9 @@ export interface PresentationState {
   mode: ScreenMode;
   /** The service plan being run, if any. */
   planId?: string | null;
+  /** When the current item went up, in milliseconds since 1970. */
+  shownAt: number;
+  message?: ScreenMessage | null;
 }
 
 /**
@@ -305,6 +336,7 @@ export interface PlanEntry {
   typeName: string;
   title: string;
   slides: PresentationItem[];
+  themeId?: string | null;
   /** Why this item cannot be shown. */
   problem?: string | null;
 }
@@ -437,6 +469,10 @@ export interface Song {
   id: string;
   title: string;
   author?: string;
+  copyright?: string;
+  ccliNumber?: string;
+  /** 1-based section positions as they are sung; empty is straight through. */
+  order: number[];
   createdAt: string;
   updatedAt: string;
   /** Absent in the library list; present when one song is loaded. */
@@ -452,7 +488,18 @@ export interface SongSectionInput {
 export interface SongInput {
   title: string;
   author?: string;
+  copyright?: string;
+  ccliNumber?: string;
+  order: number[];
   sections: SongSectionInput[];
+}
+
+/** What came of importing songs. */
+export interface SongImport {
+  added: string[];
+  alreadyThere: string[];
+  /** Files that could not be read, each with the reason. */
+  failed: string[];
 }
 
 // ---------------------------------------------------------------- settings
@@ -482,11 +529,31 @@ export interface BrandingSettings {
   sizePercent: number;
 }
 
+/** How words look on the screen. */
+export interface Look {
+  background: string;
+  /** A picture or video behind the words, instead of the plain colour. */
+  backgroundFile?: string | null;
+  /** How much the picture is darkened, in percent. */
+  dim: number;
+  fontSize: number;
+  /** Projected typeface; one of the bundled families (see `lib/fonts`). */
+  fontFamily: string;
+}
+
+/** A named look that songs, verses or one plan item can use. */
+export interface Theme extends Look {
+  id: string;
+  name: string;
+}
+
 export interface AppSettings {
   general: {
     appName: string;
     defaultTranslationId?: string;
     theme: string;
+    /** The church's CCLI licence, printed with songs that have a number. */
+    ccliLicence?: string;
   };
   audio: {
     inputDeviceId?: string;
@@ -500,13 +567,13 @@ export interface AppSettings {
     vadEnabled: boolean;
     speechSampleRate: number;
   };
-  presentation: {
+  /** The look here is the standard one; `themes` are the others. */
+  presentation: Look & {
     displayIndex?: number;
     fullscreen: boolean;
-    background: string;
-    fontSize: number;
-    /** Projected typeface; one of the bundled families (see `lib/fonts`). */
-    fontFamily: string;
+    themes: Theme[];
+    songThemeId?: string | null;
+    scriptureThemeId?: string | null;
     followLive: boolean;
     /** The operator's own logo and line of text, drawn on every item. */
     branding: BrandingSettings;
@@ -549,6 +616,8 @@ export interface PresentationChangedEvent {
   item?: PresentationItem | null;
   mode: ScreenMode;
   projected: boolean;
+  shownAt: number;
+  message?: ScreenMessage | null;
 }
 
 export interface PresentationDisplayEvent {
@@ -561,23 +630,6 @@ export interface MediaPlaybackCommand {
   action: MediaPlaybackAction;
   /** The item the action is for, so a stale command cannot affect a new file. */
   itemId?: string;
-}
-
-/** Payload of `presentation://settings` — how projected content should look. */
-export interface PresentationSettingsEvent {
-  background: string;
-  fontSize: number;
-  fontFamily: string;
-  fullscreen: boolean;
-  followLive: boolean;
-  /** The operator's logo and line of text, drawn on every projected item. */
-  branding: BrandingSettings;
-  /**
-   * Whether a video starts again when it reaches the end. Carried to the
-   * projector so a Save changes a video already on the screen.
-   */
-  repeatVideos: boolean;
-  fadeMs: number;
 }
 
 /** Serialized error payload returned by failing commands. */
