@@ -13,7 +13,7 @@ use crate::bible::Database;
 use crate::errors::AppError;
 use crate::models::settings::AppSettings;
 use crate::presentation::{DisplayManager, PresentationEngine};
-use crate::speech::{EnergyVad, SpeechManager};
+use crate::speech::SpeechManager;
 use crate::storage::AppPaths;
 
 /// The application's shared services.
@@ -108,62 +108,12 @@ impl AppState {
         }
 
         let audio = AudioManager::default();
-        let recognizer_kind = settings.speech.recognizer;
-        let recognizer = crate::speech::recognizer::recognizer_for(recognizer_kind);
-        let vad = Box::new(EnergyVad::default()) as Box<dyn crate::speech::VoiceActivityDetector>;
-
-        // Resolve the voice model folder.
-        //
-        // An older build stored the path to a single whisper model *file*
-        // here. Anything that is not an existing folder is ignored in favour
-        // of the application's own model folder, so an upgrade keeps working
-        // without the operator hand-editing settings.
-        let mut settings_persist_needed = presentation_repaired;
-        if recognizer_kind == crate::models::settings::RecognizerKind::Moonshine {
-            let configured = settings.speech.model_path.clone().unwrap_or_default();
-            let usable = !configured.is_empty() && std::path::Path::new(&configured).is_dir();
-            if !usable {
-                if !configured.is_empty() {
-                    tracing::info!(
-                        configured = %configured,
-                        fallback = %paths.moonshine_models_dir.display(),
-                        "stored voice model path is not a folder; using the default model folder"
-                    );
-                }
-                settings.speech.model_path = Some(paths.moonshine_models_dir.display().to_string());
-                settings_persist_needed = true;
-            }
-        }
-
-        // Load the configured Moonshine model up-front.
-        //
-        // A missing or unreadable model must NOT stop the app from starting:
-        // a hard failure here would leave the operator with no way to correct
-        // the path from Settings. Instead, log the problem and start with the
-        // model unloaded — the UI then reports "voice model ready: no" and a
-        // corrected path is picked up by `SpeechManager::reconfigure` the next
-        // time settings are saved.
-        let mut recognizer = recognizer;
-        if recognizer_kind == crate::models::settings::RecognizerKind::Moonshine {
-            if let Some(model) = settings.speech.model_path.clone() {
-                if let Err(err) = recognizer.load_model(&model) {
-                    tracing::warn!(
-                        model = %model,
-                        error = %err,
-                        "speech model did not load; Selah starts without speech-to-text \
-                         until the model path in Settings is corrected"
-                    );
-                }
-            }
-        }
-
-        let speech = SpeechManager::new(
-            app.clone(),
-            audio.buffer(),
-            recognizer,
-            vad,
-            &settings.speech,
+        let model_dir = crate::speech::model::find(
+            settings.speech.model_path.as_deref(),
+            &paths.moonshine_models_dir,
+            resource_dir.as_deref(),
         );
+        let speech = SpeechManager::new(app.clone(), audio.buffer(), model_dir);
 
         let state = Self {
             db: Mutex::new(db),
@@ -177,7 +127,7 @@ impl AppState {
         };
 
         // Persist repairs so they are not rediscovered on every launch.
-        if settings_persist_needed {
+        if presentation_repaired {
             if let Err(err) = state.save_settings() {
                 tracing::warn!(error = %err, "could not persist repaired settings");
             }

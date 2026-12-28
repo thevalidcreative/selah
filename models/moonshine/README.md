@@ -1,6 +1,8 @@
 # Moonshine speech-to-text models
 
-Selah never downloads a speech model. You supply a folder; Selah reads it.
+Selah comes with a speech model (Moonshine _base_), so nothing here is needed to
+use it. This page is for using a different one: you supply a folder, Selah reads
+it. If the folder cannot be used, Selah goes back to its own model.
 
 ## What Selah looks for
 
@@ -20,14 +22,13 @@ both are present:
 | Encoder | `encoder_model_quantized.onnx`, `encoder_model_int8.onnx`, `encoder_model.onnx` |
 | Decoder | `decoder_model_quantized.onnx`, `decoder_model_int8.onnx`, `decoder_model.onnx` |
 
-At startup the model is loaded from `models/moonshine` inside the application
-data folder. On macOS that is:
+Name the folder in **Settings → Listening → Your own voice model**. A model in
+`models/moonshine` inside the application data folder is also found, which is
+where earlier versions asked for it. On macOS that is:
 
 ```
 ~/Library/Application Support/app.selah.desktop/models/moonshine/
 ```
-
-You can point Selah somewhere else with the **Voice model folder** setting.
 
 ## ⚠️ "int8" files are not all runnable on a CPU
 
@@ -82,11 +83,11 @@ The encoder's last output dimension must equal the decoder's
 ## Where to get a model
 
 [`onnx-community/moonshine-tiny-ONNX`](https://huggingface.co/onnx-community/moonshine-tiny-ONNX)
-is the export Selah is tested against. With Hugging Face reachable, three
-files are enough:
+is a smaller, faster and less accurate model than the bundled one. With Hugging
+Face reachable, three files are enough:
 
 ```bash
-BASE=https://huggingface.co/onnx-community/moonshine-tiny-ONNX/tree/main
+BASE=https://huggingface.co/onnx-community/moonshine-tiny-ONNX/resolve/main
 DEST="$HOME/Library/Application Support/app.selah.desktop/models/moonshine"
 mkdir -p "$DEST"
 curl -L -o "$DEST/encoder_model_quantized.onnx" "$BASE/onnx/encoder_model_quantized.onnx"
@@ -94,8 +95,8 @@ curl -L -o "$DEST/decoder_model_quantized.onnx" "$BASE/onnx/decoder_model_quanti
 curl -L -o "$DEST/tokenizer.json"                "$BASE/tokenizer.json"
 ```
 
-Moonshine `tiny` is the right starting point for CPU-only machines. `base` is
-more accurate and about three times slower.
+In our tests `base` needed about twice as long as `tiny`, still far less than the
+speech itself lasts, and misheard fewer book names.
 
 ## ONNX Runtime itself
 

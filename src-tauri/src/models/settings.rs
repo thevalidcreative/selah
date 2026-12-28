@@ -5,23 +5,6 @@
 
 use serde::{Deserialize, Serialize};
 
-/// Which speech recognition implementation is active.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum RecognizerKind {
-    /// Development recognizer. Returns empty transcripts — never pretends to
-    /// transcribe audio.
-    Mock,
-    /// Moonshine (ONNX) through transcribe-rs. Requires the `moonshine`
-    /// cargo feature (on by default) and a model directory at runtime.
-    ///
-    /// `alias` keeps settings written by an earlier build (which named the
-    /// whisper.cpp engine) loading cleanly instead of failing to deserialize
-    /// and blocking application start-up.
-    #[serde(alias = "whisper")]
-    Moonshine,
-}
-
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct GeneralSettings {
@@ -41,32 +24,13 @@ pub struct AudioSettings {
     pub sample_rate: u32,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+/// Older versions stored more here (an on/off choice, sample rates); those
+/// fields are ignored when read.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
 pub struct SpeechSettings {
-    pub recognizer: RecognizerKind,
+    /// A voice model folder to use instead of the one that comes with Selah.
     pub model_path: Option<String>,
-    pub language: Option<String>,
-    pub threads: u32,
-    pub vad_enabled: bool,
-    /// The expected/speech sample rate after resampling (Moonshine wants 16k).
-    pub speech_sample_rate: u32,
-}
-
-impl Default for SpeechSettings {
-    fn default() -> Self {
-        Self {
-            // The mock recognizer needs no model, so it is the safe default.
-            recognizer: RecognizerKind::Mock,
-            model_path: None,
-            language: None,
-            threads: std::thread::available_parallelism()
-                .map(|n| n.get() as u32)
-                .unwrap_or(4),
-            vad_enabled: true,
-            speech_sample_rate: 16_000,
-        }
-    }
 }
 
 /// Font family the projector draws with when a setting does not name one.
@@ -439,16 +403,7 @@ impl Default for AppSettings {
                 input_device_id: None,
                 sample_rate: 0,
             },
-            speech: SpeechSettings {
-                recognizer: RecognizerKind::Mock,
-                model_path: None,
-                language: None,
-                threads: std::thread::available_parallelism()
-                    .map(|n| n.get() as u32)
-                    .unwrap_or(4),
-                vad_enabled: true,
-                speech_sample_rate: 16_000,
-            },
+            speech: SpeechSettings::default(),
             presentation: PresentationSettings::default(),
             media: MediaSettings::default(),
         }
@@ -467,10 +422,8 @@ mod tests {
     #[test]
     fn default_settings_are_sane() {
         let s = AppSettings::default();
-        assert_eq!(s.speech.speech_sample_rate, 16_000);
-        assert_eq!(s.speech.recognizer, RecognizerKind::Mock);
-        assert!(s.speech.vad_enabled);
-        assert!(s.speech.threads >= 1);
+        assert_eq!(s.speech.model_path, None);
+        assert_eq!(s.audio.input_device_id, None);
     }
 
     #[test]
@@ -482,15 +435,13 @@ mod tests {
     }
 
     #[test]
-    fn legacy_whisper_recognizer_loads_as_moonshine() {
-        // Settings written by the previous build named the whisper.cpp engine.
-        // They must load rather than abort start-up.
+    fn speech_settings_of_older_versions_still_load() {
         let json = r#"{
-            "speech": { "recognizer": "whisper", "modelPath": null, "language": null,
+            "speech": { "recognizer": "whisper", "modelPath": "/x", "language": null,
                         "threads": 4, "vadEnabled": true, "speechSampleRate": 16000 }
         }"#;
         let s: AppSettings = serde_json::from_str(json).unwrap();
-        assert_eq!(s.speech.recognizer, RecognizerKind::Moonshine);
+        assert_eq!(s.speech.model_path.as_deref(), Some("/x"));
     }
 
     #[test]

@@ -113,8 +113,12 @@ fn resolve(resource_dir: Option<&Path>, search_dirs: &[PathBuf]) -> Result<PathB
 mod tests {
     use super::*;
 
+    /// Tests run side by side, but the environment is shared.
+    static ENV: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
     #[test]
     fn missing_runtime_reports_every_candidate_path() {
+        let _turn = ENV.lock().unwrap_or_else(|e| e.into_inner());
         let previous = std::env::var_os(DYLIB_ENV);
         // A stale override must not be used.
         std::env::set_var(DYLIB_ENV, "/nonexistent/definitely/not/here.dylib");
@@ -157,6 +161,7 @@ mod tests {
 
     #[test]
     fn an_explicit_override_wins() {
+        let _turn = ENV.lock().unwrap_or_else(|e| e.into_inner());
         let dir = std::env::temp_dir().join(format!("selah-ort-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let library = dir.join(DYLIB_NAME);

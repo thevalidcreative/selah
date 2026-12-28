@@ -13,20 +13,24 @@ pub fn get_speech_state(state: State<'_, AppState>) -> CommandResult<SpeechManag
 
 /// Starts microphone capture AND the recognition worker.
 #[tauri::command]
-pub fn start_listening(state: State<'_, AppState>) -> CommandResult<SpeechManagerState> {
+pub async fn start_listening(state: State<'_, AppState>) -> CommandResult<SpeechManagerState> {
     let device_id = state
         .settings
         .lock()
         .map(|s| s.audio.input_device_id.clone())
         .unwrap_or(None);
     let capture = state.audio.start(device_id.as_deref())?;
-    state.speech.start(capture.sample_rate)?;
+    if let Err(err) = state.speech.start(capture.sample_rate.unwrap_or(48_000)) {
+        // Do not leave the microphone open when nobody is listening to it.
+        state.audio.stop();
+        return Err(err);
+    }
     Ok(state.speech.state())
 }
 
 /// Stops the recognition worker and microphone capture.
 #[tauri::command]
-pub fn stop_listening(state: State<'_, AppState>) -> CommandResult<SpeechManagerState> {
+pub async fn stop_listening(state: State<'_, AppState>) -> CommandResult<SpeechManagerState> {
     state.speech.stop();
     state.audio.stop();
     Ok(state.speech.state())

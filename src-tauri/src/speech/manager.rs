@@ -1,254 +1,195 @@
-//! Live speech pipeline manager.
+//! Live speech pipeline.
 //!
-//! Owns the recognizer, the VAD and a worker thread that runs:
+//! Two threads, so sound is never lost while words are being worked out:
 //!
-//!   shared AudioBuffer -> resample to 16 kHz -> energy VAD -> speech segment
-//!   -> recognizer.transcribe -> events (`speech://*`, `content://detected`)
-//!
-//! The worker only wakes on incoming samples; it never touches the UI thread.
+//!   listener:    microphone buffer → 16 kHz → utterances, sound level events
+//!   transcriber: utterance → words → `speech://transcript`,
+//!                `content://detected`
 
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{mpsc, Arc, Mutex};
 use std::thread::{self, JoinHandle};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use tauri::{AppHandle, Emitter};
 use tracing::{info, warn};
 
-use crate::audio::{AudioBuffer, LinearResampler};
+use crate::audio::{AudioBuffer, Resampler};
 use crate::errors::AppError;
-use crate::events::{self, DetectionEvent, VadSegmentEvent};
-use crate::models::content::ContentDetector;
-use crate::models::settings::SpeechSettings;
+use crate::events::{self, DetectionEvent, SpeechLevelEvent};
+use crate::models::content::{ContentDetector, DetectionResult};
 
-use super::recognizer::SpeechRecognizer;
-use super::vad::VoiceActivityDetector;
+use super::recognizer::{new_recognizer, SpeechRecognizer};
+use super::vad::{Segmenter, SAMPLE_RATE};
 
-/// Hard cap for a single speech segment (30 s).
-const MAX_SEGMENT_MS: u64 = 30_000;
+/// How often the operator's sound meter moves.
+const LEVEL_EVERY: Duration = Duration::from_millis(150);
+/// No sound at all for this long means the microphone is not working.
+const SILENT_AFTER: Duration = Duration::from_secs(4);
+/// Below this there is no signal: even a quiet room is louder.
+const NO_SIGNAL: f32 = 0.000_05;
+/// A verse begun and then paused can be completed within this time …
+const SAME_THOUGHT: Duration = Duration::from_secs(8);
+/// … as long as both parts together are shorter than this.
+const LONGEST_JOINED: Duration = Duration::from_secs(20);
 
 /// In-memory state the UI can poll.
-#[derive(Debug, Clone, serde::Serialize)]
+#[derive(Debug, Clone, Default, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SpeechManagerState {
     pub listening: bool,
-    pub recognizer_id: String,
-    pub model_loaded: bool,
-    pub vad_enabled: bool,
+    /// A voice model was found, so words can be written down.
+    pub model_found: bool,
     pub segments_seen: u64,
     pub transcripts_generated: u64,
     pub last_error: Option<String>,
 }
 
-impl Default for SpeechManagerState {
-    fn default() -> Self {
-        Self {
-            listening: false,
-            recognizer_id: "mock".to_string(),
-            model_loaded: false,
-            vad_enabled: true,
-            segments_seen: 0,
-            transcripts_generated: 0,
-            last_error: None,
+/// The recognizer and the folder its model comes from.
+struct Voice {
+    recognizer: Box<dyn SpeechRecognizer>,
+    model_dir: Option<PathBuf>,
+}
+
+impl Voice {
+    fn load(&mut self) -> Result<(), AppError> {
+        if self.recognizer.is_loaded() {
+            return Ok(());
         }
+        let dir = self.model_dir.as_ref().ok_or_else(|| {
+            AppError::SpeechModelNotFound(
+                "Selah's voice files are missing. Installing Selah again puts them back.".into(),
+            )
+        })?;
+        let started = Instant::now();
+        self.recognizer.load_model(&dir.to_string_lossy())?;
+        info!(dir = %dir.display(), ms = started.elapsed().as_millis() as u64, "voice model ready");
+        Ok(())
     }
 }
 
-#[derive(Debug, Clone)]
-struct WorkerConfig {
-    input_sample_rate: u32,
-    target_sample_rate: u32,
-    vad_enabled: bool,
-}
-
-/// Mutable state shared with the worker (audio, recognizer, VAD).
-struct SpeechInner {
-    buffer: Arc<AudioBuffer>,
-    recognizer: Mutex<Box<dyn SpeechRecognizer>>,
-    vad: Mutex<Box<dyn VoiceActivityDetector>>,
-}
-
-/// Manages the recognition worker thread.
+/// Runs the listening threads.
 pub struct SpeechManager {
-    inner: Arc<SpeechInner>,
+    buffer: Arc<AudioBuffer>,
+    voice: Arc<Mutex<Voice>>,
     running: Arc<AtomicBool>,
-    worker: Mutex<Option<JoinHandle<()>>>,
-    config: Arc<Mutex<WorkerConfig>>,
+    workers: Mutex<Vec<JoinHandle<()>>>,
     state: Arc<Mutex<SpeechManagerState>>,
     app: AppHandle,
 }
 
-/// A speech segment being collected by the worker.
-struct LiveSegment {
-    start_ms: u64,
-    samples: Vec<f32>,
-    silence_ms: u64,
-}
-
-impl LiveSegment {
-    fn duration_ms(&self, sample_rate: u32) -> u64 {
-        (self.samples.len() as u64 * 1000) / sample_rate as u64
-    }
-}
-
 impl SpeechManager {
-    pub fn new(
-        app: AppHandle,
-        buffer: Arc<AudioBuffer>,
-        recognizer: Box<dyn SpeechRecognizer>,
-        vad: Box<dyn VoiceActivityDetector>,
-        settings: &SpeechSettings,
-    ) -> Self {
-        let state = Arc::new(Mutex::new(SpeechManagerState {
-            listening: false,
-            recognizer_id: recognizer.id().to_string(),
-            model_loaded: recognizer.is_loaded(),
-            vad_enabled: settings.vad_enabled,
-            ..SpeechManagerState::default()
-        }));
-
-        Self {
-            inner: Arc::new(SpeechInner {
-                buffer,
-                recognizer: Mutex::new(recognizer),
-                vad: Mutex::new(vad),
-            }),
-            running: Arc::new(AtomicBool::new(false)),
-            worker: Mutex::new(None),
-            config: Arc::new(Mutex::new(WorkerConfig {
-                // Updated on every `start` from the capture state.
-                input_sample_rate: settings.speech_sample_rate,
-                target_sample_rate: settings.speech_sample_rate,
-                vad_enabled: settings.vad_enabled,
+    pub fn new(app: AppHandle, buffer: Arc<AudioBuffer>, model_dir: Option<PathBuf>) -> Self {
+        let manager = Self {
+            buffer,
+            state: Arc::new(Mutex::new(SpeechManagerState {
+                model_found: model_dir.is_some(),
+                ..Default::default()
             })),
-            state,
+            voice: Arc::new(Mutex::new(Voice {
+                recognizer: new_recognizer(),
+                model_dir,
+            })),
+            running: Arc::new(AtomicBool::new(false)),
+            workers: Mutex::new(Vec::new()),
             app,
-        }
+        };
+        manager.preload();
+        manager
     }
 
-    /// Rebuilds the recognizer from (possibly changed) settings.
-    ///
-    /// If the pipeline is currently listening it is restarted with the new
-    /// configuration.
-    pub fn reconfigure(&self, settings: &SpeechSettings) -> Result<(), AppError> {
-        let was_listening = self.is_listening();
-        if was_listening {
-            self.stop();
-        }
+    /// Opens the model in the background, so the first Listen is immediate.
+    fn preload(&self) {
+        let voice = self.voice.clone();
+        thread::spawn(move || {
+            if let Ok(mut voice) = voice.lock() {
+                if let Err(err) = voice.load() {
+                    warn!(error = %err, "voice model not ready");
+                }
+            }
+        });
+    }
 
-        let mut recognizer = super::recognizer::recognizer_for(settings.recognizer);
-        if !settings.model_path.as_deref().unwrap_or("").is_empty() {
-            recognizer.load_model(
-                settings
-                    .model_path
-                    .as_deref()
-                    .ok_or_else(|| AppError::InvalidConfiguration("missing model path".into()))?,
-            )?;
-        }
-
-        *self
-            .inner
-            .recognizer
-            .lock()
-            .map_err(|_| AppError::Internal("recognizer lock poisoned".to_string()))? = recognizer;
-
+    /// Switches to another model folder, from the next utterance on.
+    pub fn use_model(&self, model_dir: Option<PathBuf>) -> Result<(), AppError> {
         {
-            let mut cfg = self
-                .config
-                .lock()
-                .map_err(|_| AppError::Internal("config lock poisoned".to_string()))?;
-            cfg.target_sample_rate = settings.speech_sample_rate;
-            cfg.vad_enabled = settings.vad_enabled;
+            let mut voice = self.lock_voice()?;
+            if voice.model_dir == model_dir {
+                return Ok(());
+            }
+            voice.recognizer = new_recognizer();
+            voice.model_dir = model_dir.clone();
         }
-
-        {
-            let mut state = self
-                .state
-                .lock()
-                .map_err(|_| AppError::Internal("state lock poisoned".to_string()))?;
-            state.vad_enabled = settings.vad_enabled;
-            state.recognizer_id = self
-                .inner
-                .recognizer
-                .lock()
-                .map(|r| r.id().to_string())
-                .unwrap_or_else(|_| "unknown".to_string());
-            state.model_loaded = self
-                .inner
-                .recognizer
-                .lock()
-                .map(|r| r.is_loaded())
-                .unwrap_or(false);
+        if let Ok(mut state) = self.state.lock() {
+            state.model_found = model_dir.is_some();
+            state.last_error = None;
         }
-
-        if was_listening {
-            self.start(None)?;
-        }
+        self.preload();
         Ok(())
     }
 
-    /// Starts the worker loop. `input_sample_rate` is the device rate feeding
-    /// the shared buffer.
-    pub fn start(&self, input_sample_rate: Option<u32>) -> Result<(), AppError> {
+    /// Starts listening to the shared buffer, filled at `input_rate`.
+    pub fn start(&self, input_rate: u32) -> Result<(), AppError> {
         if self.is_listening() {
             return Ok(());
         }
-        self.inner.buffer.clear();
-
-        {
-            let mut cfg = self
-                .config
-                .lock()
-                .map_err(|_| AppError::Internal("config lock poisoned".to_string()))?;
-            // Unknown devices default to "already at target rate": the worker
-            // is only ever fed mono capture resampled toward target.
-            if let Some(rate) = input_sample_rate.filter(|r| *r > 0) {
-                cfg.input_sample_rate = rate;
-            }
-        }
-
+        // Listening without being able to write words down helps nobody, so
+        // a model that does not open is an error here.
+        self.lock_voice()?.load()?;
+        let resampler = Resampler::new(input_rate, SAMPLE_RATE)?;
+        self.buffer.clear();
         self.running.store(true, Ordering::SeqCst);
 
-        let running = self.running.clone();
-        let inner = self.inner.clone();
-        let config = self.config.clone();
-        let state = self.state.clone();
-        let app = self.app.clone();
+        let (utterances, inbox) = mpsc::channel::<Vec<f32>>();
+        let listener = {
+            let (running, buffer, app) =
+                (self.running.clone(), self.buffer.clone(), self.app.clone());
+            move || listen(&running, &buffer, resampler, &app, &utterances)
+        };
+        let transcriber = {
+            let (voice, state, app) = (self.voice.clone(), self.state.clone(), self.app.clone());
+            move || transcribe(&inbox, &voice, &state, &app)
+        };
+        let failed = |e| AppError::Internal(format!("failed to start listening: {e}"));
+        let handles = vec![
+            thread::Builder::new()
+                .name("selah-listener".into())
+                .spawn(listener)
+                .map_err(failed)?,
+            thread::Builder::new()
+                .name("selah-transcriber".into())
+                .spawn(transcriber)
+                .map_err(failed)?,
+        ];
+        if let Ok(mut workers) = self.workers.lock() {
+            *workers = handles;
+        }
 
-        let handle = thread::Builder::new()
-            .name("selah-speech-worker".to_string())
-            .spawn(move || run_worker(running, inner, config, state, app))
-            .map_err(|e| AppError::Internal(format!("failed to spawn speech worker: {e}")))?;
-
-        *self
-            .worker
-            .lock()
-            .map_err(|_| AppError::Internal("worker lock poisoned".to_string()))? = Some(handle);
-
-        {
-            let mut state = self
-                .state
-                .lock()
-                .map_err(|_| AppError::Internal("state lock poisoned".to_string()))?;
+        if let Ok(mut state) = self.state.lock() {
             state.listening = true;
             state.last_error = None;
         }
-
-        info!("speech recognition started");
+        info!(input_rate, "listening started");
         let _ = self.app.emit(events::SPEECH_STARTED, ());
         Ok(())
     }
 
+    /// Stops listening once what was already said has been written down.
     pub fn stop(&self) {
         self.running.store(false, Ordering::SeqCst);
-        let handle = self.worker.lock().map(|mut g| g.take()).unwrap_or(None);
-        if let Some(handle) = handle {
-            let _ = handle.join();
+        let workers = self
+            .workers
+            .lock()
+            .map(|mut w| std::mem::take(&mut *w))
+            .unwrap_or_default();
+        for worker in workers {
+            let _ = worker.join();
         }
         if let Ok(mut state) = self.state.lock() {
             state.listening = false;
         }
-        info!("speech recognition stopped");
+        info!("listening stopped");
         let _ = self.app.emit(events::SPEECH_STOPPED, ());
     }
 
@@ -259,6 +200,12 @@ impl SpeechManager {
     pub fn state(&self) -> SpeechManagerState {
         self.state.lock().map(|g| g.clone()).unwrap_or_default()
     }
+
+    fn lock_voice(&self) -> Result<std::sync::MutexGuard<'_, Voice>, AppError> {
+        self.voice
+            .lock()
+            .map_err(|_| AppError::Internal("recognizer lock poisoned".to_string()))
+    }
 }
 
 impl Drop for SpeechManager {
@@ -268,169 +215,105 @@ impl Drop for SpeechManager {
         }
     }
 }
-/// Worker loop: drain buffer → resample → VAD-gate → transcribe → events.
-fn run_worker(
-    running: Arc<AtomicBool>,
-    inner: Arc<SpeechInner>,
-    config: Arc<Mutex<WorkerConfig>>,
-    state: Arc<Mutex<SpeechManagerState>>,
-    app: AppHandle,
+
+/// Cuts the microphone's sound into utterances until told to stop.
+fn listen(
+    running: &AtomicBool,
+    buffer: &AudioBuffer,
+    mut resampler: Resampler,
+    app: &AppHandle,
+    utterances: &mpsc::Sender<Vec<f32>>,
 ) {
-    let cfg = config.lock().map(|g| g.clone()).unwrap_or(WorkerConfig {
-        input_sample_rate: 16_000,
-        target_sample_rate: 16_000,
-        vad_enabled: true,
-    });
-
-    let mut resampler = match LinearResampler::new(cfg.input_sample_rate, cfg.target_sample_rate) {
-        Ok(r) => r,
-        Err(e) => {
-            if let Ok(mut s) = state.lock() {
-                s.last_error = Some(e.to_string());
-            }
-            warn!(error = %e, "speech worker failed to configure resampler");
-            return;
-        }
-    };
-
-    let (frame_ms, min_silence_ms, min_speech_ms, frame_size) = {
-        let vad = inner.vad.lock().unwrap();
-        let frame_ms = vad.frame_size_ms();
-        let frame_size = (cfg.target_sample_rate as usize * frame_ms as usize) / 1000;
-        (
-            frame_ms,
-            vad.min_silence_ms(),
-            vad.min_speech_ms(),
-            frame_size.max(1),
-        )
-    };
-
-    let mut segment: Option<LiveSegment> = None;
-    let mut elapsed_ms: u64 = 0;
-    let detector = ContentDetector;
+    let mut segmenter = Segmenter::default();
+    let mut level = 0.0f32;
+    let mut reported = Instant::now();
+    let mut last_sound = Instant::now();
 
     while running.load(Ordering::SeqCst) {
-        let chunk = inner.buffer.drain();
-        if chunk.is_empty() {
-            thread::sleep(Duration::from_millis(30));
-            continue;
+        thread::sleep(Duration::from_millis(30));
+        let chunk = buffer.drain();
+        level = chunk.iter().fold(level, |max, s| max.max(s.abs()));
+        if level > NO_SIGNAL {
+            last_sound = Instant::now();
         }
-
-        let samples = resampler.process(&chunk);
-        let vad = inner.vad.lock().unwrap();
-
-        for frame in samples.chunks(frame_size) {
-            let is_speech = vad.frame_is_speech(frame);
-            match (&mut segment, is_speech) {
-                (None, true) => {
-                    segment = Some(LiveSegment {
-                        start_ms: elapsed_ms,
-                        samples: frame.to_vec(),
-                        silence_ms: 0,
-                    });
-                }
-                (Some(seg), true) => {
-                    seg.samples.extend_from_slice(frame);
-                    seg.silence_ms = 0;
-                }
-                (Some(seg), false) => {
-                    seg.silence_ms += u64::from(frame_ms);
-                    let duration = seg.duration_ms(cfg.target_sample_rate);
-                    if seg.silence_ms >= min_silence_ms || duration >= MAX_SEGMENT_MS {
-                        finalize_segment(
-                            segment.take().unwrap(),
-                            &inner,
-                            &state,
-                            &app,
-                            cfg.target_sample_rate,
-                            min_speech_ms,
-                            &detector,
-                        );
-                    }
-                }
-                (None, false) => {}
-            }
-            elapsed_ms = elapsed_ms.saturating_add(u64::from(frame_ms));
+        for utterance in segmenter.push(&resampler.process(&chunk)) {
+            let _ = utterances.send(utterance);
         }
-        drop(vad);
+        if reported.elapsed() >= LEVEL_EVERY {
+            let _ = app.emit(
+                events::SPEECH_LEVEL,
+                SpeechLevelEvent {
+                    level: level.min(1.0),
+                    speaking: segmenter.speaking(),
+                    silent: last_sound.elapsed() >= SILENT_AFTER,
+                },
+            );
+            level = 0.0;
+            reported = Instant::now();
+        }
     }
-
-    // Flush any in-progress segment when the worker is asked to stop.
-    if let Some(seg) = segment {
-        finalize_segment(
-            seg,
-            &inner,
-            &state,
-            &app,
-            cfg.target_sample_rate,
-            min_speech_ms,
-            &detector,
-        );
+    if let Some(utterance) = segmenter.finish() {
+        let _ = utterances.send(utterance);
     }
-
-    info!("speech worker finished");
 }
 
-/// Transcribes a finished segment and emits the resulting events.
-#[allow(clippy::too_many_arguments)]
-fn finalize_segment(
-    segment: LiveSegment,
-    inner: &SpeechInner,
-    state: &Arc<Mutex<SpeechManagerState>>,
+/// What was said last, kept while a verse may still be completed.
+struct Heard {
+    text: String,
+    sound: Vec<f32>,
+    at: Instant,
+}
+
+/// Turns utterances into words and looks for verses, until the listener ends.
+fn transcribe(
+    inbox: &mpsc::Receiver<Vec<f32>>,
+    voice: &Mutex<Voice>,
+    state: &Mutex<SpeechManagerState>,
     app: &AppHandle,
-    sample_rate: u32,
-    min_speech_ms: u64,
-    detector: &ContentDetector,
 ) {
-    let duration_ms = segment.duration_ms(sample_rate);
-    if duration_ms < min_speech_ms {
-        return;
-    }
-
-    let end_ms = segment.start_ms.saturating_add(duration_ms);
-    let _ = app.emit(
-        events::SPEECH_VAD_SEGMENT,
-        VadSegmentEvent {
-            start_ms: segment.start_ms,
-            end_ms,
-            duration_ms,
-        },
-    );
-
-    {
+    let mut previous: Option<Heard> = None;
+    for mut sound in inbox {
         if let Ok(mut s) = state.lock() {
             s.segments_seen += 1;
         }
-    }
+        // "John chapter three … verse sixteen": a few words on their own are
+        // easily misheard, so both parts are listened to again as one.
+        let before = previous
+            .take()
+            .filter(|b| b.at.elapsed() < SAME_THOUGHT + length_of(&sound))
+            .filter(|b| length_of(&b.sound) + length_of(&sound) < LONGEST_JOINED)
+            .filter(|b| is_unfinished(&b.text));
+        if let Some(before) = &before {
+            sound = [before.sound.as_slice(), &sound].concat();
+        }
 
-    let transcript = {
-        let mut recognizer = match inner.recognizer.lock() {
-            Ok(g) => g,
+        let result = match voice.lock() {
+            Ok(mut voice) => voice.load().and_then(|()| {
+                voice
+                    .recognizer
+                    .transcribe(&evened_out(&sound), SAMPLE_RATE)
+            }),
             Err(_) => return,
         };
-        match recognizer.transcribe(&segment.samples, sample_rate) {
-            Ok(t) => t,
-            Err(e) => {
+        let transcript = match result {
+            Ok(transcript) => transcript,
+            Err(err) => {
+                warn!(error = %err, "transcription failed");
                 if let Ok(mut s) = state.lock() {
-                    s.last_error = Some(e.to_string());
+                    s.last_error = Some(err.to_string());
                 }
-                warn!(error = %e, "transcription failed");
-                return;
+                let _ = app.emit(events::SPEECH_ERROR, err.to_string());
+                continue;
             }
-        }
-    };
-
-    {
+        };
         if let Ok(mut s) = state.lock() {
             s.transcripts_generated += 1;
             s.last_error = None;
         }
         let _ = app.emit(events::SPEECH_TRANSCRIPT, &transcript);
-    }
 
-    // Rule-based content detection on the transcript.
-    if !transcript.text.trim().is_empty() {
-        let results = detector.detect(&transcript.text);
+        let text = transcript.text.trim().to_string();
+        let results = new_verses(before.as_ref().map(|b| b.text.as_str()), &text);
         if !results.is_empty() {
             let _ = app.emit(
                 events::CONTENT_DETECTED,
@@ -440,5 +323,128 @@ fn finalize_segment(
                 },
             );
         }
+        previous = Some(Heard {
+            text,
+            sound,
+            at: Instant::now(),
+        });
+    }
+}
+
+fn length_of(sound: &[f32]) -> Duration {
+    Duration::from_millis(sound.len() as u64 * 1000 / u64::from(SAMPLE_RATE))
+}
+
+fn verses(text: &str) -> Vec<DetectionResult> {
+    ContentDetector
+        .detect(text)
+        .into_iter()
+        .filter(|r| r.content.is_scripture())
+        .collect()
+}
+
+/// Whether `text` stops partway through naming a verse, so that a chapter or
+/// verse said next would complete it.
+fn is_unfinished(text: &str) -> bool {
+    let so_far = verses(text);
+    [" verse 1", " 1 verse 1", " 1"].iter().any(|next| {
+        verses(&format!("{text}{next}"))
+            .iter()
+            .any(|v| so_far.iter().all(|s| s.content != v.content))
+    })
+}
+
+/// Verses named in `text`, without those already found in its first part.
+fn new_verses(first_part: Option<&str>, text: &str) -> Vec<DetectionResult> {
+    let known = first_part.map(verses).unwrap_or_default();
+    verses(text)
+        .into_iter()
+        .filter(|v| known.iter().all(|k| k.content != v.content))
+        .collect()
+}
+
+/// The sound at the loudness the model was trained on.
+fn evened_out(sound: &[f32]) -> Vec<f32> {
+    let peak = sound.iter().fold(0.0f32, |max, s| max.max(s.abs()));
+    let gain = if peak > 0.0 {
+        (0.5 / peak).clamp(1.0, 100.0)
+    } else {
+        1.0
+    };
+    sound.iter().map(|s| s * gain).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn named(first_part: Option<&str>, text: &str) -> Vec<String> {
+        new_verses(first_part, text)
+            .iter()
+            .map(|r| r.content.label())
+            .collect()
+    }
+
+    #[test]
+    fn a_reference_left_hanging_is_recognized() {
+        for text in [
+            "Turn to John chapter 3.",
+            "Turn with me to the book of Romans",
+            "Look at John chapter 3, verse",
+            "Psalm 23",
+        ] {
+            assert!(is_unfinished(text), "{text}");
+        }
+        for text in [
+            "",
+            "Turn to John chapter 3, verse 16.",
+            "Psalm 23 is a song of trust.",
+            "He never leaves us.",
+        ] {
+            assert!(!is_unfinished(text), "{text}");
+        }
+    }
+
+    #[test]
+    fn only_what_the_second_part_adds_is_suggested() {
+        let first = Some("Turn to John chapter 3.");
+        assert_eq!(
+            named(first, "Turn to John chapter 3, verse 16."),
+            ["John 3:16"]
+        );
+        assert!(named(first, "Turn to John chapter 3. Amen.").is_empty());
+    }
+
+    #[test]
+    fn verses_are_found_as_the_voice_model_writes_them() {
+        for (text, verse) in [
+            (
+                "In Philippians 4.13 we read, I can do all things.",
+                "Philippians 4:13",
+            ),
+            ("Open to second Timothy, one seven.", "2 Timothy 1:7"),
+            (
+                "Paul writes in 1 Corinthians 13:4, \"That love is patient.\"",
+                "1 Corinthians 13:4",
+            ),
+            (
+                "Now go to Hebrews 11 verse 1. Faith is the substance",
+                "Hebrews 11:1",
+            ),
+            (
+                "Let us read from Romans chapter 8, verses 28 to 30.",
+                "Romans 8:28-30",
+            ),
+            ("that is Psalm 23.", "Psalms 23"),
+        ] {
+            assert_eq!(named(None, text), [verse], "{text}");
+        }
+    }
+
+    #[test]
+    fn a_quiet_recording_is_made_louder_and_a_loud_one_left_alone() {
+        assert!((evened_out(&[0.01, -0.02])[1] + 0.5).abs() < 1e-6);
+        assert_eq!(evened_out(&[0.9, -0.6]), [0.9, -0.6]);
+        assert_eq!(evened_out(&[0.0]), [0.0]);
     }
 }

@@ -1,7 +1,7 @@
 //! Settings commands: read/write persisted settings and setup state.
 
 use serde::{Deserialize, Serialize};
-use tauri::State;
+use tauri::{Manager, State};
 
 use crate::errors::CommandResult;
 use crate::models::settings::{AppSettings, SETUP_COMPLETE_KEY};
@@ -58,8 +58,13 @@ pub fn update_settings(
         }
     }
 
-    // Apply speech changes to the live manager (recognizer swap / model load).
-    state.speech.reconfigure(&next.speech)?;
+    // A different voice model takes over from the next utterance on.
+    let model_dir = crate::speech::model::find(
+        next.speech.model_path.as_deref(),
+        &state.paths.moonshine_models_dir,
+        app.path().resource_dir().ok().as_deref(),
+    );
+    state.speech.use_model(model_dir)?;
 
     {
         let mut settings = state
@@ -93,11 +98,7 @@ pub fn get_setup_state(state: State<'_, AppState>) -> CommandResult<SetupState> 
             .is_empty())
     })?;
 
-    let has_model = state
-        .settings
-        .lock()
-        .map(|s| !s.speech.model_path.as_deref().unwrap_or("").is_empty())
-        .unwrap_or(false);
+    let has_model = state.speech.state().model_found;
 
     Ok(SetupState {
         completed,

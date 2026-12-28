@@ -8,7 +8,8 @@ import { useLiveSession } from "@/hooks/useLiveSession";
 import { useSettings } from "@/hooks/useSettings";
 import { bibleApi, presentationApi } from "@/lib/api";
 import { formatReference } from "@/lib/reference";
-import type { Passage } from "@/types";
+import { cn } from "@/lib/utils";
+import type { Passage, SpeechLevelEvent } from "@/types";
 
 /**
  * Listens to the room and suggests the verses it hears.
@@ -27,7 +28,8 @@ export default function ListeningPanel({
   const { settings } = useSettings();
   const { bookNames } = useBooks();
   const session = useLiveSession();
-  const { feed, listening, pending, speechState, dismissPending } = session;
+  const { feed, listening, pending, sound, speechState, dismissPending } =
+    session;
   const [fallbackId, setFallbackId] = useState<string>();
   const [editing, setEditing] = useState<Passage | null>(null);
   const [showFeed, setShowFeed] = useState(false);
@@ -93,7 +95,7 @@ export default function ListeningPanel({
           disabled={session.busy}
           onClick={() => void (listening ? session.stop() : session.start())}
         >
-          {listening ? "Stop" : "Listen"}
+          {listening ? "Stop" : session.busy ? "Starting…" : "Listen"}
         </Button>
       </div>
 
@@ -171,12 +173,7 @@ export default function ListeningPanel({
         </div>
       ) : null}
 
-      {listening && speechState?.recognizerId === "mock" ? (
-        <p className="text-xs text-warning">
-          Selah hears sound but cannot understand words yet. Turn this on in
-          Settings → Listening.
-        </p>
-      ) : null}
+      {listening ? <SoundMeter sound={sound} heard={Boolean(last)} /> : null}
       {session.error ?? speechState?.lastError ? (
         <p className="text-xs text-destructive">
           {session.error ?? speechState?.lastError}
@@ -206,5 +203,55 @@ export default function ListeningPanel({
         </button>
       ) : null}
     </section>
+  );
+}
+
+/** Shows that the microphone works, before any words have come through. */
+function SoundMeter({
+  sound,
+  heard,
+}: {
+  sound: SpeechLevelEvent | null;
+  heard: boolean;
+}) {
+  if (sound?.silent) {
+    return (
+      <p role="alert" className="text-xs text-warning">
+        No sound is coming from the microphone. Check that it is on, that the
+        right one is chosen in Settings → Microphone, and that this computer
+        lets Selah use it.
+      </p>
+    );
+  }
+  // Loudness is heard in ratios, so 60 dB of it is spread over the bar.
+  const level = sound?.level
+    ? Math.max(0, 1 + Math.log10(sound.level) / 3) * 100
+    : 0;
+  return (
+    <div className="space-y-1">
+      <div
+        role="meter"
+        aria-label="Sound from the microphone"
+        aria-valuemin={0}
+        aria-valuemax={100}
+        aria-valuenow={Math.round(level)}
+        className="h-1.5 overflow-hidden rounded-full bg-muted"
+      >
+        <div
+          className={cn(
+            "h-full rounded-full transition-[width] duration-150",
+            sound?.speaking ? "bg-success" : "bg-muted-foreground/50",
+          )}
+          style={{ width: `${level}%` }}
+        />
+      </div>
+      {!heard ? (
+        <p className="text-xs text-muted-foreground">
+          {sound?.speaking
+            ? "Hearing someone speak…"
+            : "Say something. The words appear here after a short pause."}
+        </p>
+      ) : null}
+    </div>
   );
 }

@@ -510,117 +510,34 @@ function SpeechSection({
 
   return (
     <Panel title="Listening">
-      <div className="grid gap-4 sm:grid-cols-2">
-        <div className="space-y-1.5">
-          <Label htmlFor="recognizer">Can Selah understand words?</Label>
-          <Select
-            value={settings.speech.recognizer}
-            onValueChange={(recognizer) =>
-              update({
-                speech: { recognizer: recognizer as "mock" | "moonshine" },
-              })
-            }
-          >
-            <SelectTrigger id="recognizer">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="mock">
-                Off — hears the room but writes nothing
-              </SelectItem>
-              <SelectItem value="moonshine">
-                On — words are worked out on this computer
-              </SelectItem>
-            </SelectContent>
-          </Select>
-          <p className="text-xs text-muted-foreground">
-            {state?.recognizerId === "moonshine"
-              ? "Words from the microphone are turned into text on this machine."
-              : "Turned off. Selah will not invent words it did not hear."}
+      <div className="space-y-4">
+        {state?.modelFound === false ? (
+          <p className="rounded-md border border-warning/30 bg-warning/10 px-2.5 py-1.5 text-sm text-warning">
+            Selah&apos;s voice files are missing, so it cannot write down what
+            it hears. Installing Selah again puts them back.
           </p>
-        </div>
+        ) : (
+          <p className="text-sm text-muted-foreground">
+            Press Listen on the Live page and Selah writes down what it hears,
+            in English, and suggests the Bible verses that are named. Everything
+            happens on this computer.
+          </p>
+        )}
 
         <div className="space-y-1.5">
-          <Label htmlFor="model-path">Voice model folder</Label>
+          <Label htmlFor="model-path">Your own voice model (optional)</Label>
           <Input
             id="model-path"
             value={settings.speech.modelPath ?? ""}
             onChange={(e) =>
               update({ speech: { modelPath: e.target.value || undefined } })
             }
-            placeholder="…/models/moonshine"
+            placeholder="Leave blank to use the one that comes with Selah"
           />
           <p className="text-xs text-muted-foreground">
-            The folder holding the files that teach Selah English. Selah never
-            downloads them for you — point at a folder you already have.
+            A folder with another Moonshine model. If it cannot be used, Selah
+            goes back to its own.
           </p>
-          {settings.speech.recognizer === "moonshine" &&
-          state &&
-          !state.modelLoaded ? (
-            <p className="rounded-md border border-warning/30 bg-warning/10 px-2.5 py-1.5 text-xs text-warning">
-              This folder could not be opened, so words are not being written
-              down yet. Check the whole path is written out and the files are
-              really there.
-            </p>
-          ) : null}
-        </div>
-
-        <div className="space-y-1.5">
-          <Label htmlFor="language">Language spoken</Label>
-          <Input
-            id="language"
-            value={settings.speech.language ?? ""}
-            onChange={(e) =>
-              update({ speech: { language: e.target.value || undefined } })
-            }
-            placeholder="en — leave blank to work it out"
-          />
-        </div>
-
-        <div className="space-y-1.5">
-          <Label htmlFor="speech-rate">Listening quality</Label>
-          <Input
-            id="speech-rate"
-            type="number"
-            value={settings.speech.speechSampleRate}
-            onChange={(e) =>
-              update({
-                speech: { speechSampleRate: Number(e.target.value) || 16000 },
-              })
-            }
-          />
-          <p className="text-xs text-muted-foreground">
-            Leave this at 16000 unless you have been told otherwise.
-          </p>
-        </div>
-
-        <div className="space-y-1.5">
-          <Label htmlFor="threads">How hard it works</Label>
-          <Input
-            id="threads"
-            type="number"
-            min={1}
-            value={settings.speech.threads}
-            onChange={(e) =>
-              update({ speech: { threads: Number(e.target.value) || 1 } })
-            }
-          />
-          <p className="text-xs text-muted-foreground">
-            Higher is faster but uses more of the computer.
-          </p>
-        </div>
-
-        <div className="flex items-center justify-between rounded-lg border border-border/60 px-3 py-2">
-          <div>
-            <p className="text-sm font-medium">Skip silence and noise</p>
-            <p className="text-xs text-muted-foreground">
-              Selah only pays attention when someone is actually talking.
-            </p>
-          </div>
-          <Switch
-            checked={settings.speech.vadEnabled}
-            onCheckedChange={(vadEnabled) => update({ speech: { vadEnabled } })}
-          />
         </div>
       </div>
     </Panel>

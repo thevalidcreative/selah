@@ -40,3 +40,7 @@ models/vad/*
 /src-tauri/resources/*.dylib
 /src-tauri/resources/*.so
 /src-tauri/resources/*.dll
+
+# The bundled voice model; packaging/fetch-voice-model.sh downloads it.
+/src-tauri/resources/voice/*
+!/src-tauri/resources/voice/LICENSE.txt

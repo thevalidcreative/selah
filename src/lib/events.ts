@@ -16,8 +16,8 @@ import type {
   MediaPlaybackState,
   PresentationChangedEvent,
   PresentationDisplayEvent,
+  SpeechLevelEvent,
   Transcript,
-  VadSegmentEvent,
 } from "../types";
 
 export const EVENTS = {
@@ -25,7 +25,8 @@ export const EVENTS = {
   audioStopped: "audio://stopped",
   speechStarted: "speech://started",
   speechStopped: "speech://stopped",
-  speechVadSegment: "speech://segment",
+  speechLevel: "speech://level",
+  speechError: "speech://error",
   speechTranscript: "speech://transcript",
   contentDetected: "content://detected",
   presentationChanged: "presentation://changed",
@@ -41,7 +42,8 @@ export type EventMap = {
   [EVENTS.audioStopped]: undefined;
   [EVENTS.speechStarted]: undefined;
   [EVENTS.speechStopped]: undefined;
-  [EVENTS.speechVadSegment]: VadSegmentEvent;
+  [EVENTS.speechLevel]: SpeechLevelEvent;
+  [EVENTS.speechError]: string;
   [EVENTS.speechTranscript]: Transcript;
   [EVENTS.contentDetected]: DetectionEvent;
   [EVENTS.presentationChanged]: PresentationChangedEvent;

@@ -116,12 +116,12 @@ export default function HomePage() {
               }
             />
             <ChecklistRow
-              ok={settings?.speech.recognizer === "moonshine"}
+              ok={speech?.modelFound ?? false}
               label="Listening for words"
               detail={
-                settings?.speech.recognizer === "moonshine"
-                  ? "turned on"
-                  : "off — Selah cannot understand speech yet"
+                speech?.modelFound
+                  ? "ready"
+                  : "its voice files are missing"
               }
             />
           </ul>

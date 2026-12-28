@@ -18,10 +18,10 @@ use crate::errors::AppError;
 pub use buffer::AudioBuffer;
 pub use capture::CaptureHandle;
 pub use device::AudioDeviceInfo;
-pub use resampler::LinearResampler;
+pub use resampler::Resampler;
 
-/// How much raw audio the shared buffer will hold (≈16 seconds at 16 kHz).
-pub const DEFAULT_BUFFER_CAPACITY: usize = 16_000 * 16;
+/// How much raw audio the shared buffer will hold (20 seconds at 48 kHz).
+pub const DEFAULT_BUFFER_CAPACITY: usize = 48_000 * 20;
 
 /// Snapshot of the capture state for the UI.
 #[derive(Debug, Clone, Serialize)]

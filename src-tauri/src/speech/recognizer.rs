@@ -27,23 +27,11 @@ pub trait SpeechRecognizer: Send {
     fn id(&self) -> &'static str;
 }
 
-/// Creates the recognizer chosen in settings.
-pub fn recognizer_for(kind: crate::models::settings::RecognizerKind) -> Box<dyn SpeechRecognizer> {
-    match kind {
-        crate::models::settings::RecognizerKind::Mock => {
-            Box::new(super::mock::MockSpeechRecognizer)
-        }
-        #[cfg(feature = "moonshine")]
-        crate::models::settings::RecognizerKind::Moonshine => {
-            Box::new(super::moonshine::MoonshineRecognizer::default())
-        }
-        #[cfg(not(feature = "moonshine"))]
-        crate::models::settings::RecognizerKind::Moonshine => {
-            tracing::warn!(
-                "moonshine recognizer requested but the 'moonshine' cargo feature is \
-                 disabled; falling back to mock"
-            );
-            Box::new(super::mock::MockSpeechRecognizer)
-        }
-    }
+/// Creates the recognizer this build was made with. Without the `moonshine`
+/// feature that is a stand-in which never produces words.
+pub fn new_recognizer() -> Box<dyn SpeechRecognizer> {
+    #[cfg(feature = "moonshine")]
+    return Box::new(super::moonshine::MoonshineRecognizer::default());
+    #[cfg(not(feature = "moonshine"))]
+    Box::new(super::mock::MockSpeechRecognizer)
 }

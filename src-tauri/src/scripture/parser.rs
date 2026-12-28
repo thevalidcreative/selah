@@ -55,6 +55,12 @@ pub fn tokenize(input: &str) -> Vec<Token> {
             if let Ok(n) = s.parse::<u32>() {
                 tokens.push(Token::Number(n));
             }
+            // "2nd Timothy", "the 23rd Psalm": the ending says nothing more.
+            let end = i + chars[i..].iter().take_while(|c| c.is_alphabetic()).count();
+            let suffix: String = chars[i..end].iter().collect::<String>().to_lowercase();
+            if matches!(suffix.as_str(), "st" | "nd" | "rd" | "th") {
+                i = end;
+            }
             continue;
         }
         if ch.is_alphabetic() {
@@ -94,6 +100,16 @@ fn is_verse_marker(t: &Token) -> bool {
     matches!(
         t,
         Token::Word(w) if matches!(w.as_str(), "verse" | "verses" | "v" | "vs")
+    )
+}
+
+fn is_way_to_verse(t: &Token) -> bool {
+    matches!(
+        t,
+        Token::Word(w) if matches!(
+            w.as_str(),
+            "and" | "from" | "at" | "in" | "the" | "starting" | "beginning" | "reading" | "with"
+        )
     )
 }
 
@@ -170,6 +186,16 @@ fn parse_after_book(book: &BibleBook, n0: usize, tokens: &[Token]) -> Option<Scr
         }
     }
 
+    // Words said on the way to the verse: "and verse", "starting from verse".
+    let on_the_way = tokens[cursor..]
+        .iter()
+        .take(4)
+        .take_while(|t| is_way_to_verse(t))
+        .count();
+    if tokens.get(cursor + on_the_way).is_some_and(is_verse_marker) {
+        cursor += on_the_way;
+    }
+
     // Optional verse marker ("verse"/"verses"/"v"/"vs").
     let mut saw_verse_marker = false;
     if let Some(t) = tokens.get(cursor) {
@@ -228,6 +254,26 @@ fn parse_after_book(book: &BibleBook, n0: usize, tokens: &[Token]) -> Option<Scr
     reference.is_valid().then_some(reference)
 }
 
+/// "The twenty-third Psalm": a number said before the book. Returns the
+/// reference and the tokens it took.
+fn psalm_by_number(tokens: &[Token], i: usize) -> Option<(ScriptureReference, usize)> {
+    let (chapter, after) = number_at(tokens, i)?;
+    let is_psalm = matches!(tokens.get(after), Some(Token::Word(w)) if w == "psalm");
+    // "Psalm 23, Psalm 24" lists psalms; the number there belongs before.
+    if !is_psalm || number_at(tokens, after + 1).is_some() {
+        return None;
+    }
+    let (psalms, _) = find_book(&["psalm"], 0)?;
+    (1..=u32::from(psalms.chapters))
+        .contains(&chapter)
+        .then(|| {
+            (
+                ScriptureReference::new(psalms.id, chapter as u16),
+                after + 1 - i,
+            )
+        })
+}
+
 /// Parses the first Scripture reference found in `text`, if any.
 pub fn parse_reference(text: &str) -> Option<ScriptureReference> {
     find_references(text).into_iter().next()
@@ -251,6 +297,11 @@ pub fn find_references(text: &str) -> Vec<ScriptureReference> {
                 i += consumed;
                 continue;
             }
+        }
+        if let Some((reference, consumed)) = psalm_by_number(&tokens, i) {
+            refs.push(reference);
+            i += consumed;
+            continue;
         }
         i += 1;
     }
@@ -366,6 +417,24 @@ mod tests {
             "second Corinthians chapter five verse seven",
             ScriptureReference::new(47, 5).with_verse(7),
         );
+    }
+
+    #[test]
+    fn ways_preachers_say_it() {
+        let verse = |book, chapter, v| ScriptureReference::new(book, chapter).with_verse(v);
+        assert_ref("Open to 2nd Timothy 1:7", verse(55, 1, 7));
+        assert_ref("1st John chapter 4 verse 8", verse(62, 4, 8));
+        assert_ref("John chapter 3 and verse 16", verse(43, 3, 16));
+        assert_ref(
+            "Ephesians chapter 2, starting from verse 8",
+            verse(49, 2, 8),
+        );
+        assert_ref("Matthew chapter 5 and from the verse 3", verse(40, 5, 3));
+        assert_ref("the 23rd Psalm", ScriptureReference::new(19, 23));
+        assert_ref("the twenty third Psalm", ScriptureReference::new(19, 23));
+        // "and" on its own does not lead to a verse.
+        assert_ref("Psalm 23 and we sing", ScriptureReference::new(19, 23));
+        assert_none("our 3rd hymn");
     }
 
     #[test]

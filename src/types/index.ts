@@ -58,9 +58,8 @@ export interface Transcript {
 
 export interface SpeechManagerState {
   listening: boolean;
-  recognizerId: string;
-  modelLoaded: boolean;
-  vadEnabled: boolean;
+  /** A voice model was found, so words can be written down. */
+  modelFound: boolean;
   segmentsSeen: number;
   transcriptsGenerated: number;
   lastError?: string;
@@ -560,12 +559,8 @@ export interface AppSettings {
     sampleRate: number;
   };
   speech: {
-    recognizer: "mock" | "moonshine";
-    modelPath?: string;
-    language?: string;
-    threads: number;
-    vadEnabled: boolean;
-    speechSampleRate: number;
+    /** The operator's own voice model, instead of the one Selah brings. */
+    modelPath?: string | null;
   };
   /** The look here is the standard one; `themes` are the others. */
   presentation: Look & {
@@ -601,10 +596,14 @@ export interface SetupState {
 
 // ------------------------------------------------------------------- events
 
-export interface VadSegmentEvent {
-  startMs: number;
-  endMs: number;
-  durationMs: number;
+/** Sent several times a second while listening. */
+export interface SpeechLevelEvent {
+  /** Loudest sound since the last event, 0 to 1. */
+  level: number;
+  /** Someone is speaking right now. */
+  speaking: boolean;
+  /** Nothing at all has come from the microphone for a few seconds. */
+  silent: boolean;
 }
 
 export interface DetectionEvent {

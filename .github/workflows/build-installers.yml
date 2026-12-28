@@ -14,7 +14,8 @@ on:
       - "src-tauri/Cargo.toml"
       - "src-tauri/tauri.conf.json"
       - "src-tauri/resources/**"
-      - "src-tauri/src/speech/moonshine/runtime.rs"
+      - "src-tauri/Info.plist"
+      - "src-tauri/src/speech/**"
       - "src-tauri/src/bible/**"
       - ".github/workflows/build-installers.yml"
 
@@ -106,6 +107,10 @@ jobs:
         shell: bash
         run: packaging/fetch-onnxruntime.sh ${{ matrix.ort }}
 
+      - name: Fetch voice model
+        shell: bash
+        run: packaging/fetch-voice-model.sh
+
       # The restored cache can hold installers from an earlier version.
       - name: Remove stale installers
         shell: bash
@@ -137,6 +142,7 @@ jobs:
           cd "$RUNNER_TEMP" && "$APPIMAGE" --appimage-extract >/dev/null
           test -f "$(find squashfs-root/ -name libonnxruntime.so | head -1)"
           test "$(find squashfs-root/ -path '*resources/bible/*.sqlite' | wc -l)" -eq 3
+          test "$(find squashfs-root/ -path '*resources/voice/*.onnx' | wc -l)" -eq 2
 
       - name: Smoke test (macOS)
         if: runner.os == 'macOS'
@@ -146,6 +152,8 @@ jobs:
             src-tauri/target/${{ matrix.target }}/release/bundle/dmg/*.dmg
           cp -R "$RUNNER_TEMP/dmg/Selah.app" /Applications/
           hdiutil detach "$RUNNER_TEMP/dmg"
+          # Without this text macOS never lets Selah use the microphone.
+          plutil -extract NSMicrophoneUsageDescription raw /Applications/Selah.app/Contents/Info.plist
           packaging/smoke-test.sh /Applications/Selah.app/Contents/MacOS/selah
 
       - name: Smoke test (Windows)
@@ -158,8 +166,9 @@ jobs:
           Start-Process msiexec -Wait -ArgumentList "/a `"$msi`" /qn TARGETDIR=`"$out`""
           $dll = @(Get-ChildItem $out -Recurse -Filter onnxruntime.dll).Count
           $bibles = @(Get-ChildItem $out -Recurse -Filter *.sqlite).Count
-          "MSI: $dll runtime, $bibles Bibles"
-          if ($dll -ne 1 -or $bibles -ne 3) { exit 1 }
+          $voice = @(Get-ChildItem $out -Recurse -Filter *_model_quantized.onnx).Count
+          "MSI: $dll runtime, $bibles Bibles, $voice voice files"
+          if ($dll -ne 1 -or $bibles -ne 3 -or $voice -ne 2) { exit 1 }
           Start-Process (Get-Item "$b/nsis/*.exe").FullName -Wait -ArgumentList "/S"
           & "C:\Program Files\Git\bin\bash.exe" packaging/smoke-test.sh "$env:LOCALAPPDATA/Selah/selah.exe"
           exit $LASTEXITCODE

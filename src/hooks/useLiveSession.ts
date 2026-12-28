@@ -4,9 +4,9 @@ import { speechApi } from "@/lib/api";
 import { EVENTS, useTauriEvent } from "@/lib/events";
 import type {
   DetectionResult,
+  SpeechLevelEvent,
   SpeechManagerState,
   Transcript,
-  VadSegmentEvent,
 } from "@/types";
 
 /** One entry in the live transcript feed. */
@@ -15,7 +15,7 @@ export interface LiveTranscriptEntry {
   text: string;
   source: Transcript["source"];
   receivedAt: number;
-  /** True when the recognizer produced no text (mock build / silence). */
+  /** True when the recognizer produced no text (noise, not speech). */
   empty: boolean;
 }
 
@@ -37,7 +37,8 @@ export function useLiveSession(): {
   speechState: SpeechManagerState | null;
   feed: LiveTranscriptEntry[];
   pending: PendingDetection | null;
-  segments: VadSegmentEvent[];
+  /** What the microphone is picking up; null until listening starts. */
+  sound: SpeechLevelEvent | null;
   listening: boolean;
   busy: boolean;
   error: string | null;
@@ -51,7 +52,7 @@ export function useLiveSession(): {
   );
   const [feed, setFeed] = useState<LiveTranscriptEntry[]>([]);
   const [pending, setPending] = useState<PendingDetection | null>(null);
-  const [segments, setSegments] = useState<VadSegmentEvent[]>([]);
+  const [sound, setSound] = useState<SpeechLevelEvent | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const counter = useRef(0);
@@ -75,10 +76,13 @@ export function useLiveSession(): {
 
   useTauriEvent(EVENTS.speechStopped, () => {
     setSpeechState((prev) => (prev ? { ...prev, listening: false } : prev));
+    setSound(null);
   });
 
-  useTauriEvent(EVENTS.speechVadSegment, (payload) => {
-    setSegments((prev) => [...prev.slice(-19), payload]);
+  useTauriEvent(EVENTS.speechLevel, setSound);
+
+  useTauriEvent(EVENTS.speechError, (lastError) => {
+    setSpeechState((prev) => (prev ? { ...prev, lastError } : prev));
   });
 
   useTauriEvent(EVENTS.speechTranscript, (transcript) => {
@@ -150,7 +154,7 @@ export function useLiveSession(): {
     speechState,
     feed,
     pending,
-    segments,
+    sound,
     listening: speechState?.listening ?? false,
     busy,
     error,

@@ -154,40 +154,19 @@ pnpm install
 pnpm tauri dev
 ```
 
-Two things must be true for Selah to turn speech into words: the `moonshine`
-build feature (on by default) and a model folder on disk. Selah never
-downloads a model itself.
-
-1. Make ONNX Runtime available. Selah loads it at start-up, so it needs the
-   shared library somewhere it looks — `ORT_DYLIB_PATH`, the app's resource
-   folder, or `/usr/local/lib`. See
-   [`models/moonshine/README.md`](models/moonshine/README.md) for the full
-   search order.
-
-2. Put a Moonshine model folder on disk and point Settings at it:
+Speech recognition needs two downloads that are too large for the repository.
+Run these once; the installers are built with the same scripts:
 
 ```bash
-# The model can live anywhere; the app data directory is the documented default.
-DEST="$HOME/Library/Application Support/app.selah.desktop/models/moonshine"
-mkdir -p "$DEST"
-cp ~/Downloads/encoder_model_quantized.onnx \
-   ~/Downloads/decoder_model_quantized.onnx \
-   ~/Downloads/tokenizer.json \
-   "$DEST/"
+packaging/fetch-onnxruntime.sh
+packaging/fetch-voice-model.sh
 ```
 
-Then open **Settings → Listening**, set **Can Selah understand words?** to
-_On_, and point **Voice model folder** at that folder.
-
-> **Careful with "int8" files.** A dynamically-quantised `int8` export contains
-> `ConvInteger` nodes, which ONNX Runtime's CPU provider cannot execute (it
-> supports only the uint8 form). Selah then reports
-> `Could not find an implementation for ConvInteger(10) node`. Use the
-> `_quantized` (QDQ) or unquantised files from the same model instead —
-> `models/moonshine/README.md` explains which is which.
-
-If the model or the runtime is missing, Selah still runs — it just shows
-a problem in the listening panel on the Live screen and returns no words.
+The voice model is Moonshine _base_ (English, MIT licence). To use another
+Moonshine model, give its folder in **Settings → Listening**; see
+[`models/moonshine/README.md`](models/moonshine/README.md) for what it must
+hold. Without the runtime or a model Selah still runs, and Listen says what is
+missing.
 
 ## Usage
 

@@ -12,8 +12,9 @@ pub const AUDIO_STOPPED: &str = "audio://stopped";
 
 pub const SPEECH_STARTED: &str = "speech://started";
 pub const SPEECH_STOPPED: &str = "speech://stopped";
-pub const SPEECH_VAD_SEGMENT: &str = "speech://segment";
+pub const SPEECH_LEVEL: &str = "speech://level";
 pub const SPEECH_TRANSCRIPT: &str = "speech://transcript";
+pub const SPEECH_ERROR: &str = "speech://error";
 
 pub const CONTENT_DETECTED: &str = "content://detected";
 
@@ -27,13 +28,16 @@ pub const MEDIA_PLAYBACK: &str = "media://playback";
 /// Projector → everyone: what is actually playing right now.
 pub const MEDIA_PLAYBACK_STATE: &str = "media://playback-state";
 
-/// Payload emitted on `speech://segment` (VAD found speech).
+/// Payload emitted on `speech://level` several times a second while listening.
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct VadSegmentEvent {
-    pub start_ms: u64,
-    pub end_ms: u64,
-    pub duration_ms: u64,
+pub struct SpeechLevelEvent {
+    /// Loudest sample since the last event, 0 to 1.
+    pub level: f32,
+    /// Someone is speaking right now.
+    pub speaking: bool,
+    /// Nothing at all has come from the microphone for a few seconds.
+    pub silent: bool,
 }
 
 /// Payload emitted on `content://detected`.
