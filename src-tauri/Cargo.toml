@@ -1,6 +1,6 @@
 [package]
 name = "selah"
-version = "0.3.0"
+version = "0.4.0"
 description = "Selah — offline-first church service presentation application"
 authors = ["Selah"]
 edition = "2021"
