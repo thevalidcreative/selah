@@ -12,6 +12,7 @@ export type SettingsPatch = {
   media?: Partial<AppSettings["media"]>;
   sharing?: Partial<AppSettings["sharing"]>;
   midi?: Partial<AppSettings["midi"]>;
+  library?: AppSettings["library"];
 };
 
 /** Tells every other part of the window that uses the settings about a save. */
@@ -75,6 +76,7 @@ export function useSettings(): {
         media: { ...current.media, ...patch.media },
         sharing: { ...current.sharing, ...patch.sharing },
         midi: { ...current.midi, ...patch.midi },
+        library: { ...current.library, ...patch.library },
       };
 
       // Optimistic update keeps controls responsive; the Rust side echoes the

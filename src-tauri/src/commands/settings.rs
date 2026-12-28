@@ -94,6 +94,7 @@ pub async fn update_settings(
     state.apply_presentation_settings(&app)?;
     state.sharing.apply(&next.sharing);
     state.midi.apply(&next.midi);
+    state.shared.apply(&next.library);
     // Another second Bible changes the slides that are still to come.
     state.refresh_live_plan(&app)?;
 

@@ -115,6 +115,9 @@ export default function SongsPage() {
     setOnScreen(payload.item ?? null);
   });
 
+  // The song being edited is left as it is: someone may be typing in it.
+  useTauriEvent(EVENTS.libraryChanged, () => void reload());
+
   /** Loads a song into the editor, with its sections. */
   const openSong = useCallback(async (id: string) => {
     setSelectedId(id);

@@ -597,6 +597,8 @@ export interface AppSettings {
     inputDeviceId?: string;
     sampleRate: number;
   };
+  /** Songs and plans shared through a folder other computers see as well. */
+  library: { folder?: string | null };
   midi: {
     on: boolean;
     /** The button taught for each live action. */
@@ -694,4 +696,10 @@ export interface MediaPlaybackCommand {
 export interface ErrorPayload {
   kind: string;
   message: string;
+}
+
+/** How sharing songs and plans with other computers is going. */
+export interface SharedLibraryState {
+  upToDateAt?: number | null;
+  problem?: string | null;
 }

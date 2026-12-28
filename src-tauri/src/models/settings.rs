@@ -303,6 +303,14 @@ impl SharingSettings {
     }
 }
 
+/// Sharing songs and plans with other computers.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct LibrarySettings {
+    /// A folder every computer can see. `None` keeps the library to this one.
+    pub folder: Option<String>,
+}
+
 /// MIDI pedals and pads.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
@@ -486,6 +494,7 @@ pub struct AppSettings {
     pub media: MediaSettings,
     pub sharing: SharingSettings,
     pub midi: MidiSettings,
+    pub library: LibrarySettings,
 }
 
 impl Default for AppSettings {
@@ -507,6 +516,7 @@ impl Default for AppSettings {
             media: MediaSettings::default(),
             sharing: SharingSettings::default(),
             midi: MidiSettings::default(),
+            library: LibrarySettings::default(),
         }
     }
 }

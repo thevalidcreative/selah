@@ -143,6 +143,32 @@ impl<'a> SongRepository<'a> {
             .ok_or_else(|| AppError::Internal(format!("song {id} vanished after update")))
     }
 
+    /// Writes a song that came from another computer, new or not, exactly as it
+    /// is there.
+    pub fn put(&self, id: &str, input: &SongInput, updated_at: &str) -> Result<(), AppError> {
+        let tx = self.conn.unchecked_transaction()?;
+        tx.execute(
+            "INSERT INTO songs (id, title, author, created_at, updated_at,
+                                copyright, ccli_number, verse_order)
+             VALUES (?1, ?2, ?3, ?4, ?4, ?5, ?6, ?7)
+             ON CONFLICT (id) DO UPDATE SET title = ?2, author = ?3, updated_at = ?4,
+                                copyright = ?5, ccli_number = ?6, verse_order = ?7",
+            params![
+                id,
+                input.title,
+                input.author,
+                updated_at,
+                input.copyright,
+                input.ccli_number,
+                order_json(input)
+            ],
+        )?;
+        tx.execute("DELETE FROM song_sections WHERE song_id = ?1", [id])?;
+        insert_sections(&tx, id, input)?;
+        tx.commit()?;
+        Ok(())
+    }
+
     pub fn delete(&self, id: &str) -> Result<(), AppError> {
         self.conn.execute("DELETE FROM songs WHERE id = ?1", [id])?;
         Ok(())

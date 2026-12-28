@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { presentationApi } from "@/lib/api";
+import { EVENTS, useTauriEvent } from "@/lib/events";
 import type { Plan, Presentation } from "@/types";
 
 /** Remembers the open plan while the operator moves between screens. */
@@ -50,6 +51,8 @@ export function usePlans(onError: (message: string | null) => void) {
   useEffect(() => {
     void refresh();
   }, [refresh, planId]);
+
+  useTauriEvent(EVENTS.libraryChanged, () => void refresh());
 
   /** Runs a change, then shows the result or says what went wrong. */
   const run = useCallback(

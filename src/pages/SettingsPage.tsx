@@ -21,6 +21,7 @@ import SlidePreview from "@/components/plan/SlidePreview";
 import SecondBible from "@/components/settings/SecondBible";
 import ScreenChoices from "@/components/settings/ScreenChoices";
 import MidiPanel from "@/components/settings/MidiPanel";
+import SharedLibraryPanel from "@/components/settings/SharedLibraryPanel";
 import SharingPanel from "@/components/settings/SharingPanel";
 import LookFields from "@/components/settings/LookFields";
 import ThemesPanel from "@/components/settings/ThemesPanel";
@@ -99,6 +100,7 @@ export default function SettingsPage() {
             media: { ...current.media, ...patch.media },
             sharing: { ...current.sharing, ...patch.sharing },
             midi: { ...current.midi, ...patch.midi },
+            library: { ...current.library, ...patch.library },
           }
         : current,
     );
@@ -131,7 +133,7 @@ export default function SettingsPage() {
     <>
       <PageHeader
         title="Settings"
-        subtitle="Saved on this computer. Nothing is sent anywhere."
+        subtitle="Saved on this computer."
         actions={<Badge variant="muted">no internet needed</Badge>}
       />
 
@@ -162,7 +164,7 @@ export default function SettingsPage() {
             <HardDrive className="size-3.5" /> Bible text
           </TabsTrigger>
           <TabsTrigger value="backup">
-            <Archive className="size-3.5" /> Backup
+            <Archive className="size-3.5" /> Backup and sharing
           </TabsTrigger>
         </TabsList>
 
@@ -189,6 +191,13 @@ export default function SettingsPage() {
           <DatabaseSection />
         </TabsContent>
         <TabsContent value="backup">
+          {draft ? (
+            <SharedLibraryPanel
+              library={draft.library}
+              saved={!dirty}
+              onChange={(library) => update({ library })}
+            />
+          ) : null}
           <BackupSection />
         </TabsContent>
       </Tabs>

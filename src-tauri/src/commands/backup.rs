@@ -44,6 +44,23 @@ pub async fn backup_library(
     Ok(Some(path.display().to_string()))
 }
 
+/// How sharing songs and plans with other computers is going.
+#[tauri::command]
+pub fn get_shared_library(state: State<'_, AppState>) -> crate::shared::SharedState {
+    state.shared.state()
+}
+
+/// Asks for a folder. `None` means the operator cancelled.
+#[tauri::command]
+pub async fn choose_shared_folder(app: AppHandle) -> CommandResult<Option<String>> {
+    let folder = app
+        .dialog()
+        .file()
+        .set_title("Choose a folder every computer can see")
+        .blocking_pick_folder();
+    Ok(chosen_path(folder)?.map(|path| path.display().to_string()))
+}
+
 /// Asks for a backup and checks it, without changing anything yet.
 #[tauri::command]
 pub async fn choose_backup(app: AppHandle) -> CommandResult<Option<String>> {

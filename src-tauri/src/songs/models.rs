@@ -74,6 +74,27 @@ pub struct SongSectionInput {
     pub second: Option<String>,
 }
 
+impl From<&Song> for SongInput {
+    fn from(song: &Song) -> Self {
+        Self {
+            title: song.title.clone(),
+            author: song.author.clone(),
+            copyright: song.copyright.clone(),
+            ccli_number: song.ccli_number.clone(),
+            order: song.order.clone(),
+            sections: song
+                .sections
+                .iter()
+                .map(|section| SongSectionInput {
+                    label: section.label.clone(),
+                    text: section.text.clone(),
+                    second: section.second.clone(),
+                })
+                .collect(),
+        }
+    }
+}
+
 impl SongInput {
     /// Trims the input and rejects anything that would present badly.
     ///

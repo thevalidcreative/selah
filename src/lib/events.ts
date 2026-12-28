@@ -32,6 +32,8 @@ export const EVENTS = {
   speechError: "speech://error",
   speechTranscript: "speech://transcript",
   contentDetected: "content://detected",
+  /** Songs or plans came in from another computer. */
+  libraryChanged: "library://changed",
   /** A button on a MIDI device was pressed; the payload names it. */
   midiHeard: "midi://heard",
   presentationChanged: "presentation://changed",
@@ -53,6 +55,7 @@ export type EventMap = {
   [EVENTS.speechError]: string;
   [EVENTS.speechTranscript]: Transcript;
   [EVENTS.contentDetected]: DetectionEvent;
+  [EVENTS.libraryChanged]: undefined;
   [EVENTS.midiHeard]: string;
   [EVENTS.presentationChanged]: PresentationChangedEvent;
   [EVENTS.presentationSettings]: AppSettings["presentation"];

@@ -27,6 +27,8 @@ pub struct AppState {
     pub sharing: crate::sharing::Sharing,
     /// Pedals and pads that change slides.
     pub midi: crate::midi::Midi,
+    /// Songs and plans shared with other computers.
+    pub shared: crate::shared::SharedLibrary,
     pub settings: Mutex<AppSettings>,
     /// What the projector says it is playing, so the Media screen can show
     /// "playing" and offer start/stop without guessing.
@@ -127,6 +129,7 @@ impl AppState {
             display: DisplayManager::new(app.clone()),
             sharing: crate::sharing::Sharing::new(app.clone()),
             midi: crate::midi::Midi::new(app.clone()),
+            shared: crate::shared::SharedLibrary::new(app.clone(), paths.db_path.clone()),
             settings: Mutex::new(settings),
             media_playback: Mutex::new(crate::events::MediaPlaybackState::default()),
             paths,

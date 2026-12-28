@@ -27,6 +27,7 @@ pub mod plan;
 pub mod presentation;
 pub mod remote;
 pub mod scripture;
+pub mod shared;
 pub mod sharing;
 pub mod songs;
 pub mod speech;
@@ -72,6 +73,7 @@ pub fn run() {
             let state = app.state::<AppState>();
             state.sharing.apply(&settings.sharing);
             state.midi.apply(&settings.midi);
+            state.shared.apply(&settings.library);
 
             match app.handle().state::<AppState>().display.list_displays() {
                 Ok(displays) => tracing::info!(count = displays.len(), "displays discovered"),

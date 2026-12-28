@@ -102,6 +102,8 @@ pub fn all_handlers() -> impl Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool + Send 
         // backup
         backup::backup_library,
         backup::choose_backup,
+        backup::get_shared_library,
+        backup::choose_shared_folder,
         backup::restore_library,
         // settings
         settings::get_settings,
