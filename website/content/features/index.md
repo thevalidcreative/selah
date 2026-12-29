@@ -4,7 +4,7 @@ description: "Every feature in Selah, what it is for and where to read more."
 
 # All features and uses
 
-Everything Selah 0.4.0 can do, with an example of when it helps and where to read how.
+Everything Selah 0.4.1 can do, with an example of when it helps and where to read how.
 
 ## Planning
 

@@ -208,7 +208,7 @@ export default defineConfig({
     },
     socialLinks: [{ icon: "github", link: REPO, ariaLabel: "Selah on GitHub" }],
     footer: {
-      message: `Selah is free and open source under the <a href="${REPO}/blob/main/LICENSE">Apache 2.0 licence</a>. These pages describe Selah 0.4.0.`,
+      message: `Selah is free and open source under the <a href="${REPO}/blob/main/LICENSE">Apache 2.0 licence</a>. These pages describe Selah 0.4.1.`,
     },
     search: {
       provider: "local",

@@ -15,9 +15,12 @@ If there is no **Run anyway**, your organisation may block unknown apps. Ask who
 
 ## Fix-Windows.bat could not find the installer
 
-**Why:** In version 0.4.0 this helper looks for an older file name. See [Known issues](/known-issues#fix-windows-bat-does-not-find-the-installer).
+**Why:** The helper looks for the installer beside itself. The helper from version 0.4.0 also looks for the wrong file name.
 
-You do not need it. Open the file ending in `x64-setup.exe` yourself, then choose **More info** and **Run anyway**.
+1. Download `Fix-Windows.bat` and the file ending in `x64-setup.exe` from the [latest release](https://github.com/thevalidcreative/selah/releases/latest).
+2. Put both in the same folder and open `Fix-Windows.bat` again.
+
+You can also do without it. Open the file ending in `x64-setup.exe` yourself, then choose **More info** and **Run anyway**.
 
 ## Mac says Selah is damaged
 

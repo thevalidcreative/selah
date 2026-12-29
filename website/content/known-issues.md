@@ -1,32 +1,10 @@
 ---
-description: "Known bugs and limitations in Selah 0.4.0, with a way around each."
+description: "Known bugs and limitations in Selah 0.4.1, with a way around each."
 ---
 
 # Known issues
 
-What we know does not work, or not fully, in **Selah 0.4.0**, with a way around it where there is one.
-
-## Bugs
-
-### Fix-Windows.bat does not find the installer
-
-The helper looks for a file called `Selah-Setup-….exe`, but the installer's name ends in `x64-setup.exe`. It then says it could not find it.
-
-**Instead:** open the installer yourself and choose **More info**, **Run anyway**.
-
-### Follow the Live screen does nothing
-
-This switch in **Settings**, **Screen** is saved, but nothing changes when you turn it off. The screen always follows Live.
-
-**Instead:** press **Turn screen off** if you do not want to show anything.
-
-### Some texts say no Bible is included
-
-The welcome screen, the Add a Translation tab and the Bible text tab contain lines saying that Selah has no Bible text of its own, or that you can add a file. WEB, KJV and ASV **are** included, and there is no button for adding a Bible file. Bibles are added on [the Bible page](/guides/add-a-translation).
-
-### The welcome screen is not centred
-
-In a wide window, the first welcome screen sits to the left. It works as it should.
+What we know does not work, or not fully, in **Selah 0.4.1**, with a way around it where there is one.
 
 ## Limitations
 
@@ -64,6 +42,15 @@ In a wide window, the first welcome screen sits to the left. It works as it shou
 
 - A shared folder has songs and plans only.
 - A backup does not contain pictures, videos or imported slides.
+
+## Fixed in 0.4.1
+
+If you still have version 0.4.0, [install the newest one](/getting-started/install#update-to-a-newer-version) to be rid of these:
+
+- **Fix-Windows.bat did not find the installer.** It looked for an older file name.
+- **The switch Follow the Live screen did nothing.** It is gone. To show nothing, press **Turn screen off**.
+- **Some texts said that Selah has no Bible.** WEB, KJV and ASV were always included.
+- **The welcome screen sat to the left** in a wide window.
 
 ## Compatibility
 

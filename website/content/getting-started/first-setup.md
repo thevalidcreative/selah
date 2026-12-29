@@ -26,10 +26,6 @@ If you do not plan to use listening, leave it as it is.
 
 Choose the Bible to use when a verse is shown. WEB, KJV and ASV come with Selah and are ready.
 
-::: info
-The welcome screen says Selah "does not include any" Bible text. That line is out of date: the three above are included.
-:::
-
 ## 3. Screen for the congregation
 
 Choose the screen everyone will see. If you leave it blank, Selah picks a screen you are not working on.

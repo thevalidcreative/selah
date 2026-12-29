@@ -30,7 +30,6 @@ Everything about what people see, and the devices that show or control it.
 | Setting | What it does | To begin with |
 | --- | --- | --- |
 | **Fill the whole screen** | No window edges. Leave it on for a projector. | On |
-| **Follow the Live screen** | Has [no effect in 0.4.0](/known-issues#follow-the-live-screen-does-nothing): the screen always follows Live | On |
 | **Start videos again at the end** | Off: they stop on the last picture | On |
 | **A second Bible under each verse** | See [Show two languages](/guides/two-languages) | No |
 | **When the slide changes** | At once, quick fade or slow fade | Quick fade |

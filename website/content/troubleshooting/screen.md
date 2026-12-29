@@ -62,7 +62,6 @@ Raise the darkness under **Behind the words** in Settings, or choose a calmer pi
 
 1. Did you press **Save settings**? Until then, only the preview changes.
 2. Is a [theme](/guides/look-and-themes#make-a-theme) in use? A theme has its own background, size and typeface. Look under **Songs use** and **Bible verses use**, and at the item's **Theme** in the plan.
-3. **Follow the Live screen** has [no effect in 0.4.0](/known-issues#follow-the-live-screen-does-nothing).
 
 ## The church's name does not show
 

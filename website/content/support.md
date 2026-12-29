@@ -44,7 +44,7 @@ Everyone can read them. Before you attach a log or a picture, look through it an
 
 ### Which version do I have?
 
-It is in the name of the file you installed, such as `Selah_0.4.0_x64-setup.exe`. On Windows you also find it under **Installed apps**. On a Mac, select Selah in Applications and press <kbd>Cmd</kbd> <kbd>I</kbd>.
+It is in the name of the file you installed, such as `Selah_0.4.1_x64-setup.exe`. On Windows you also find it under **Installed apps**. On a Mac, select Selah in Applications and press <kbd>Cmd</kbd> <kbd>I</kbd>.
 
 ## Suggest something
 
