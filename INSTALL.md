@@ -7,8 +7,8 @@ Pick your platform below.
 ## macOS
 
 1. Download the right `.dmg` for your Mac:
-   - **Apple Silicon (M1/M2/M3):** `Selah-x.y.z-aarch64.dmg`
-   - **Intel:** `Selah-x.y.z-x64.dmg`
+   - **Apple Silicon (M1/M2/M3):** `Selah_x.y.z_aarch64.dmg`
+   - **Intel:** `Selah_x.y.z_x64.dmg`
 
 2. Open the `.dmg` and drag **Selah.app** into **Applications**.
 
@@ -39,7 +39,7 @@ Pick your platform below.
 
 1. Download both files from this release:
 
-- **`Selah-Setup-x.y.z.exe`** (the installer)
+- **`Selah_x.y.z_x64-setup.exe`** (the installer)
 - **`Fix-Windows.bat`** (the helper)
 
 2. Put them in the **same folder** (e.g. your Downloads folder).
@@ -68,6 +68,6 @@ No helper or extra steps needed — Linux does not quarantine binaries.
 **AppImage (any distro):**
 
 ```bash
-chmod +x Selah-*.AppImage
-./Selah-*.AppImage
+chmod +x Selah_*_amd64.AppImage
+./Selah_*_amd64.AppImage
 ```

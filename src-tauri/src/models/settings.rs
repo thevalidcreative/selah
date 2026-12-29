@@ -211,6 +211,9 @@ pub struct PresentationSettings {
     /// catalog, so a stale value simply falls back to the interface default.
     #[serde(default = "default_font_family")]
     pub font_family: String,
+    /// No longer used. Kept, because older versions cannot read settings (or a
+    /// restored backup) without it.
+    #[serde(default = "yes")]
     pub follow_live: bool,
     /// The operator's own logo and line of text, drawn on every projected item.
     #[serde(default)]

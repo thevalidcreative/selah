@@ -1,0 +1,2 @@
+# Windows can lose its place in a batch file that has Unix line endings.
+*.bat text eol=crlf

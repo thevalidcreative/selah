@@ -1,33 +1,40 @@
 @echo off
 setlocal
-echo Selah — Windows installer helper
+rem Finds the Selah installer beside this file and starts it without the
+rem warning Windows shows for downloaded programs. Anything typed after the
+rem name of this file is passed on to the installer.
+echo Selah - Windows installer helper
 echo ================================
 echo.
 
-REM Locate the installer in the same folder as this script
-set "SCRIPT_DIR=%~dp0"
+pushd "%~dp0"
 set "INSTALLER="
-
-for %%F in ("%SCRIPT_DIR%Selah-Setup-*.exe") do (
-    set "INSTALLER=%%F"
-    goto :found
+rem Newest first, in case an older version is still in the folder.
+for /f "delims=" %%F in ('dir /b /a-d /o-d "Selah_*setup*.exe" 2^>nul') do (
+    if not defined INSTALLER set "INSTALLER=%%F"
 )
 
-echo Could not find Selah-Setup-*.exe in the same folder as this script.
-echo Please make sure both files are in the same folder.
-pause
-exit /b 1
+if not defined INSTALLER (
+    echo Could not find the Selah installer in this folder.
+    echo Its name starts with Selah_ and ends with setup.exe.
+    echo Put it in the same folder as this file and try again.
+    if "%~1"=="" pause
+    exit /b 1
+)
 
-:found
-echo Found installer: %INSTALLER%
+echo Found: %INSTALLER%
+echo Removing the "downloaded from the internet" mark...
+powershell -NoProfile -Command "Unblock-File -LiteralPath $env:INSTALLER"
+
+echo Starting the installer...
+"%CD%\%INSTALLER%" %*
+if errorlevel 1 (
+    echo The installer did not finish.
+    if "%~1"=="" pause
+    exit /b 1
+)
+
 echo.
-
-echo Removing the "downloaded from internet" flag...
-powershell -NoProfile -Command "Unblock-File -Path '%INSTALLER%'"
-
-echo Launching installer...
-"%INSTALLER%"
-
-echo.
-echo If installation succeeded, Selah will be in your Start menu.
-pause
+echo Done. Selah is in your Start menu.
+if "%~1"=="" pause
+exit /b 0

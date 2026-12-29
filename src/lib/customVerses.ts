@@ -1,7 +1,7 @@
 /**
  * Typing or pasting Bible verses by hand.
  *
- * Selah ships no Bible text, so the words an operator supplies are their own
+ * The words an operator supplies are their own
  * responsibility — but the *shape* of what they paste is not. This module does
  * the checking that can be done without the database: a real JSON array, the
  * documented field names, sane numbers, one book and chapter, and words that

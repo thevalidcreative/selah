@@ -738,22 +738,6 @@ function PresentationSection({
 
           <div className="flex items-center justify-between rounded-lg border border-border/60 px-3 py-2">
             <div>
-              <p className="text-sm font-medium">Follow the Live screen</p>
-              <p className="text-xs text-muted-foreground">
-                Show whatever you send from Live, without pressing anything
-                else.
-              </p>
-            </div>
-            <Switch
-              checked={presentation.followLive}
-              onCheckedChange={(followLive) =>
-                update({ presentation: { followLive } })
-              }
-            />
-          </div>
-
-          <div className="flex items-center justify-between rounded-lg border border-border/60 px-3 py-2">
-            <div>
               <p className="text-sm font-medium">
                 Start videos again at the end
               </p>
@@ -1272,8 +1256,8 @@ function DatabaseSection() {
       </h3>
       {translations.length === 0 ? (
         <p className="text-sm text-muted-foreground">
-          None yet. Restart Selah to install the built-in translations, or add a
-          file above.
+          None yet. Restart Selah to put back the three Bibles that come with
+          it.
         </p>
       ) : (
         <ul className="space-y-1.5">

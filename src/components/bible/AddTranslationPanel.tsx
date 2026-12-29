@@ -278,9 +278,9 @@ export default function AddTranslationPanel({
           <div className="space-y-3">
             <p className="text-xs text-muted-foreground">
               These are published Bibles, listed so the name always matches.
-              Selah does not download Bible text and does not ship any — adding
-              one here creates it, ready for verses you add on the right (from a
-              file you own, or pasted using the prompt Selah writes).
+              Selah comes with three Bibles and does not download others. Adding
+              one here creates it empty, ready for the verses you type or paste
+              on the right.
             </p>
 
             <div className="relative">

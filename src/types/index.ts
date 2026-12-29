@@ -156,8 +156,8 @@ export interface Passage {
 /**
  * A theme to offer when a search finds nothing.
  *
- * Selah ships no Bible text, so a suggestion is only a reference (plus the
- * theme it answers) — the words still come from the installed translation.
+ * A suggestion is only a reference (plus the theme it answers) — the words
+ * come from the installed translation.
  */
 export interface TopicSuggestion {
   topic: string;
@@ -626,6 +626,7 @@ export interface AppSettings {
     scriptureThemeId?: string | null;
     /** A second Bible whose words are shown under the first. */
     secondTranslationId?: string | null;
+    /** No longer used; kept so that older versions can read the settings. */
     followLive: boolean;
     /** The operator's own logo and line of text, drawn on every item. */
     branding: BrandingSettings;

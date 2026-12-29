@@ -203,7 +203,7 @@ export default function HomePage() {
           <Step
             icon={BookOpen}
             index={2}
-            text="Add the Bible text you are allowed to use."
+            text="Choose the Bible you read from."
           />
           <Step
             icon={Monitor}

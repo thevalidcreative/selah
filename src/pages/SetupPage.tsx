@@ -77,7 +77,7 @@ export default function SetupPage({ onDone }: { onDone: () => void }) {
   }
 
   return (
-    <div className="grid h-full place-items-center overflow-y-auto bg-background p-6">
+    <div className="grid h-full w-full place-items-center overflow-y-auto bg-background p-6">
       <div className="w-full max-w-2xl space-y-5 py-8">
         <header className="space-y-3 text-center">
           <SelahIcon
@@ -141,8 +141,8 @@ export default function SetupPage({ onDone }: { onDone: () => void }) {
               <CardTitle>Bible text</CardTitle>
             </div>
             <CardDescription>
-              Add the Bible text you are allowed to use. Selah does not include
-              any of its own.
+              Three Bibles come with Selah. You can add another translation later
+              on the Bible page.
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-2">
@@ -151,7 +151,8 @@ export default function SetupPage({ onDone }: { onDone: () => void }) {
               <LoadingRow />
             ) : translations.length === 0 ? (
               <p className="text-sm text-muted-foreground">
-                Nothing added yet. You can add it later in Settings.
+                No Bible found. Restart Selah to put back the three that come with
+                it.
               </p>
             ) : (
               <Select

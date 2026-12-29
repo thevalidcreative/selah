@@ -169,7 +169,18 @@ jobs:
           $voice = @(Get-ChildItem $out -Recurse -Filter *_model_quantized.onnx).Count
           "MSI: $dll runtime, $bibles Bibles, $voice voice files"
           if ($dll -ne 1 -or $bibles -ne 3 -or $voice -ne 2) { exit 1 }
-          Start-Process (Get-Item "$b/nsis/*.exe").FullName -Wait -ArgumentList "/S"
+          # Installed with the helper people download, from a folder with an
+          # awkward name, and with the mark Windows puts on downloads.
+          $down = "$env:RUNNER_TEMP\It's a download"
+          New-Item -ItemType Directory $down | Out-Null
+          Copy-Item "$b/nsis/*.exe", packaging/helpers/Fix-Windows.bat $down
+          $setup = (Get-Item "$down/*.exe").FullName
+          Set-Content -LiteralPath $setup -Stream Zone.Identifier -Value "[ZoneTransfer]`r`nZoneId=3"
+          & "$down\Fix-Windows.bat" /S
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          if (Get-Item -LiteralPath $setup -Stream Zone.Identifier -ErrorAction SilentlyContinue) {
+            "The helper left the download mark"; exit 1
+          }
           & "C:\Program Files\Git\bin\bash.exe" packaging/smoke-test.sh "$env:LOCALAPPDATA/Selah/selah.exe"
           exit $LASTEXITCODE
 

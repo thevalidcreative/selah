@@ -552,7 +552,7 @@ export default function BiblePage() {
               {/*
                 Nothing matched at all. Rather than leaving a dead end, the
                 operator gets passages about the same subject — references
-                only, because Selah ships no Bible text.
+                only; the words come from the installed Bible.
               */}
               {searched && results.verses.length === 0 ? (
                 <>
@@ -764,7 +764,7 @@ function PassagePanel({
           <EmptyHint>
             {hasTranslations
               ? `Nothing is saved for ${emptyReference || "that reference"} in this Bible. Choose a different verse, or add the verses yourself on the “Add a Translation” tab.`
-              : "No Bible text added yet. Add one from Settings → Bible text."}
+              : "No Bible here yet. Restart Selah to put back the three that come with it."}
           </EmptyHint>
         ) : passage.verses.length === 0 ? (
           <EmptyHint>
