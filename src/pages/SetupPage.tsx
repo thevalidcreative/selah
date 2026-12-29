@@ -192,8 +192,8 @@ export default function SetupPage({ onDone }: { onDone: () => void }) {
               <CardTitle>Screen for the congregation</CardTitle>
             </div>
             <CardDescription>
-              The screen everyone else sees. Leave this blank to use the main
-              screen.
+              The screen everyone else sees. Leave this blank and Selah uses the
+              one you are not working on.
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-2">
