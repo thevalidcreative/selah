@@ -146,7 +146,7 @@ pnpm tauri icon src-tauri/icons/selah-icon.svg
 - Clone the Repository:
 
 ```bash
-git clone https://github.com/thevalidcode/selah.git
+git clone https://github.com/thevalidcreative/selah.git
 ```
 
 - Ensure you have Node.js 20 or higher, pnpm 9 or higher, and Rust 1.77 or higher installed on your system.
@@ -2071,8 +2071,9 @@ Contributions are welcome. Please ensure your changes maintain the application's
 
 ## Author Info
 
-- LinkedIn: https://linkedin.com/in/thevalidcode
-- X: https://x.com/thevalidcode
+- LinkedIn: https://linkedin.com/in/thevalidcreative
+- X: https://x.com/yovalidcreative
+- Portfolio: https://www.thevalidcreative.com
 
 ## Badges
 
